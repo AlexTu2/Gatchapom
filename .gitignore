@@ -46,3 +46,6 @@ Thumbs.db
 
 .git.bak
 secret
+# Appwrite v1 export (contains user emails and password hashes - never commit)
+/export
+/export.prev-*
