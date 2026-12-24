@@ -1,41 +1,69 @@
-# GatchaPom 🍅✨
+# Gatchapom v2
 
-A gamified Pomodoro timer that rewards your focus time with collectible stickers! Combine productivity with the fun of gatchapon mechanics.
+A focus timer that pays out a currency you spend on sticker packs. v2 moves the
+wallet, the pack rolls and the session clock to the server, so the browser can no
+longer mint currency or decide a roll.
 
-## Features 🌟
+## v1
 
-- **Pomodoro Timer**: 
-  - Customizable work/break cycles (default 25/5/15 minutes)
-  - Long break intervals after 4 cycles
-  - Visual and audio notifications
-  - Background timer tracking
-  - Built-in YouTube player featuring ChrisPNugget's beats
-  - Leon's sound bites when unlocking certain stickers
+v1 was a 2025 hackathon build: a Vite + React app that wrote balances straight
+into Appwrite account preferences from the browser. It is preserved, not deleted:
 
-- **Gacha Store**: 
-  - Earn Micro Leons through completed sessions
-  - Buy and open sticker packs with animated experience
-  - Track your collection progress
+- Code: tag [`v1-hackathon`](../../tree/v1-hackathon) (commit `6642ae5`). Read a
+  v1 file with `git show v1-hackathon:src/Store.tsx`.
+- Data: `scripts/export-appwrite.mjs` exported the live Appwrite project
+  (users with prefs and password hashes, every file, every document, the
+  function's source) to `export/`, with a sha256 manifest. That directory is
+  **git-ignored on purpose** — it holds 50 users' emails and argon2 password
+  hashes. Keep it out of every commit.
 
-- **Sticker Collections**:
-  - 100 Devs themed stickers (Twitch & Discord)
-  - Use stickers in chat messages
+## Stack
 
-- **User Features**:
-  - Secure authentication
-  - Customizable profiles
-  - Saved preferences and collections
+next-forge (Turborepo) trimmed to what v2 needs:
 
-## Tech Stack 🛠
+| Path | What it is | Port |
+|------|------------|------|
+| `apps/app` | The authenticated app | 3000 |
+| `apps/api` | Webhooks and cron | 3002 |
+| `apps/studio` | Prisma Studio | 3005 |
 
-- **Frontend**: React, TypeScript, Tailwind CSS, Radix UI, Framer Motion
-- **Backend**: Appwrite (Auth, Database, Storage, Cloud Functions)
-- **Development**: Vite, ESLint, Node.js
+`web`, `docs`, `email` and `storybook`, plus the `cms` and `internationalization`
+packages, were removed with the marketing site; add them back when they earn it.
 
-## Acknowledgments 🙏
+## Develop
 
-Built during the 100Devs mini hackathon, inspired by the Pomodoro Technique. Special thanks to Appwrite, our community sticker contributors, and ChrisPNugget for the amazing music.
+```bash
+bun install
+bun run dev          # all apps
+bun dev --filter app # just the app
+```
 
----
+`packages/database/.env` needs a `DATABASE_URL` before `bun run migrate` will do
+anything. Every other integration key is optional — a missing key disables its
+feature instead of breaking the build. Copy `apps/app/.env.example` when you have
+real values; do not commit a file of empty placeholders, since an empty string
+fails env validation where an absent key passes.
 
-Made with ❤️ by Alex Tu
+## Checks
+
+```bash
+bun run check   # biome / ultracite
+bun run build   # turbo build; its test task runs first
+```
+
+CI runs both on every push and pull request, with placeholder env values and no
+secrets.
+
+## Rules v2 keeps
+
+- Only server actions write the wallet, and every change is a ledger row.
+- The server draws packs with `crypto.randomInt` and records each opening.
+- The server stamps session start and finish. No dev switch ships.
+- The server counts completions and pays the bonus on every fourth.
+- Uploading stickers is an admin route.
+
+## Art and sound
+
+v1's sticker art, sound clips and currency name came from community
+contributors. Until each of them licenses their work in writing, v2 ships
+original art, a neutral currency name and no sound.

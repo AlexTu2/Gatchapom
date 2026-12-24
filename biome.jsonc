@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": ["ultracite/core", "ultracite/react", "ultracite/next"],
+  "javascript": {
+    "globals": ["Liveblocks"]
+  },
+  "linter": {
+    "rules": {
+      "performance": {
+        "noBarrelFile": "off"
+      }
+    }
+  },
+  "files": {
+    "includes": [
+      "**/*",
+      "!packages/design-system/components/ui",
+      "!packages/design-system/lib",
+      "!packages/design-system/hooks",
+      "!packages/collaboration/config.ts",
+      // Phase 0 preservation artifact: kept byte-identical to the run that
+      // produced export/manifest.json, so it is not reformatted.
+      "!scripts/export-appwrite.mjs"
+    ]
+  }
+}
