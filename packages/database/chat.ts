@@ -83,12 +83,21 @@ export async function postMessage(
     }
   }
 
+  // The author's own row, which is the only account row this connection can
+  // read — and the reason the name is copied onto the message rather than
+  // joined for. See 20261226001500_message_author.
+  const author = await tx.user.findUnique({
+    where: { id: userId },
+    select: { displayName: true },
+  });
+
   // A sticker message carries no body, which is what the CHECK constraint says
   // too — one or the other, so the UI never has to guess which to render.
   return tx.message.create({
     data: {
       roomId: room.id,
       userId,
+      authorName: author?.displayName ?? null,
       body: input.stickerId ? null : body,
       stickerId: input.stickerId ?? null,
     },
@@ -145,7 +154,10 @@ export async function readRoom(
       body: true,
       createdAt: true,
       userId: true,
-      user: { select: { displayName: true, avatarUrl: true } },
+      // Not a join onto `user`: that returns null for everybody but the reader,
+      // because user_select_own is own-rows-only and a room exists to show
+      // other people's messages.
+      authorName: true,
       sticker: { select: { id: true, name: true, rarity: true } },
     },
   });

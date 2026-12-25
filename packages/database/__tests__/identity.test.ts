@@ -15,11 +15,12 @@
  * every scoped query goes through.
  */
 
+import { randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "../generated/client";
-import { adoptIdentity } from "../identity";
+import { adoptIdentity, upsertUser } from "../identity";
 import {
   adminUrl,
   appClient,
@@ -85,6 +86,45 @@ describe("adopting an identity", () => {
     await expect(
       asApp.$transaction((tx) => adoptIdentity(tx, ""))
     ).rejects.toThrow(NEEDS_A_USER_ID_ERROR);
+  });
+});
+
+describe("mirroring the account into our own table", () => {
+  const BORN = `user_born_${randomUUID()}`;
+
+  afterAll(async () => {
+    await admin?.query(`DELETE FROM "user" WHERE id = $1`, [BORN]);
+  });
+
+  it("creates the row on first sight, as a member", async () => {
+    // The anchor every foreign key and every policy hangs off. Two migrations
+    // have since changed the insert policy and the update grant this depends on
+    // — user_insert_self now requires role = 'MEMBER', and UPDATE is granted on
+    // named columns — and until now nothing exercised it as the application
+    // role at all.
+    const created = await asApp.$transaction(async (tx) => {
+      await adoptIdentity(tx, BORN);
+      return upsertUser(tx, BORN, { displayName: "Ada" });
+    });
+
+    expect(created).toEqual({ id: BORN, role: "MEMBER", displayName: "Ada" });
+  });
+
+  it("updates only what it is given on second sight", async () => {
+    const updated = await asApp.$transaction(async (tx) => {
+      await adoptIdentity(tx, BORN);
+      // No displayName, so a page that knows nothing about the profile must not
+      // blank out what another one set.
+      return upsertUser(tx, BORN, { avatarUrl: "https://example.test/a.png" });
+    });
+
+    expect(updated.displayName).toBe("Ada");
+
+    const { rows } = await admin.query<{ avatar_url: string }>(
+      `SELECT avatar_url FROM "user" WHERE id = $1`,
+      [BORN]
+    );
+    expect(rows[0].avatar_url).toBe("https://example.test/a.png");
   });
 });
 

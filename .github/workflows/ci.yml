@@ -82,6 +82,11 @@ jobs:
       # application role, the grants and the policies. This is the phase gate.
       - run: bun run migrate:deploy
 
+      # The starter catalogue. Not needed by the suites, which seed their own
+      # rows, but running it here is what proves the seed still applies against
+      # a schema that keeps changing.
+      - run: bun run seed
+
       # Connects as gatchapom_app and proves a user cannot read or write
       # another user's rows. The migration leaves that role with no password,
       # so nothing secret belongs in this workflow: the test grants it a login

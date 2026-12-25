@@ -3,6 +3,7 @@ import { ChatError, readRoom } from "@repo/database/chat";
 import { withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { requireUser } from "@/app/lib/current-user";
 import { Header } from "../../components/header";
 import { Composer } from "./components/composer";
 
@@ -17,9 +18,10 @@ export async function generateMetadata({
 
 const Room = async ({ params }: { params: Promise<{ slug: string }> }) => {
   const { slug } = await params;
-  const { userId, redirectToSignIn } = await auth();
+  const userId = await requireUser();
 
   if (!userId) {
+    const { redirectToSignIn } = await auth();
     return redirectToSignIn();
   }
 
@@ -54,7 +56,7 @@ const Room = async ({ params }: { params: Promise<{ slug: string }> }) => {
           {room.messages.map((message) => (
             <div className="flex flex-col gap-1" key={message.id}>
               <p className="text-muted-foreground text-xs">
-                {message.user.displayName ?? "Someone"} ·{" "}
+                {message.authorName ?? "Someone"} ·{" "}
                 {message.createdAt.toLocaleTimeString("en-GB", {
                   hour: "2-digit",
                   minute: "2-digit",

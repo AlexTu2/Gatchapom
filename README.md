@@ -156,7 +156,20 @@ during every build, including Vercel's, where there is no database.
 - The server draws packs with `crypto.randomInt` and records each opening.
 - The server stamps session start and finish. No dev switch ships.
 - The server counts completions and pays the bonus on every fourth.
-- Uploading stickers is an admin route.
+- Writing the catalogue is an admin route: `/admin/catalogue`, which 404s for
+  anyone else. It accepts no image bytes. `imageKey` is a key into object
+  storage and no object storage is wired up, so a sticker created there has a
+  row and no picture. The admin check on the page and the hidden sidebar link
+  are courtesies; what actually refuses a member is the `pack` and `sticker`
+  insert policies, which an `rls` test exercises from both sides.
+
+To make yourself an admin, do it in the database — there is no route for it, by
+design, and the `user_role_is_immutable` trigger blocks the app role from
+changing any role at all:
+
+```sql
+UPDATE "user" SET role = 'ADMIN' WHERE id = '<clerk user id>';
+```
 
 ## Deploying
 

@@ -1,6 +1,7 @@
 import { auth } from "@repo/auth/server";
 import { withUser } from "@repo/database/scoped";
 import { redirect } from "next/navigation";
+import { requireUser } from "@/app/lib/current-user";
 import { Header } from "../components/header";
 
 interface SearchPageProperties {
@@ -22,9 +23,10 @@ export const generateMetadata = async ({
 
 const SearchPage = async ({ searchParams }: SearchPageProperties) => {
   const { q } = await searchParams;
-  const { userId, redirectToSignIn } = await auth();
+  const userId = await requireUser();
 
   if (!userId) {
+    const { redirectToSignIn } = await auth();
     return redirectToSignIn();
   }
 

@@ -2,6 +2,7 @@
 
 import { Badge } from "@repo/design-system/components/ui/badge";
 import { Button } from "@repo/design-system/components/ui/button";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { buyPacks } from "@/app/actions/economy";
@@ -48,6 +49,7 @@ export function PackBuyer({
   priceCoins: number;
   balance: number;
 }) {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [revealed, setRevealed] = useState(0);
@@ -72,6 +74,9 @@ export function PackBuyer({
       if (result.ok) {
         setRevealed(0);
         setOpened(result.data);
+        // The action revalidates "/", not this page, so the balance above the
+        // buttons would otherwise stay at its old value.
+        router.refresh();
         return;
       }
 

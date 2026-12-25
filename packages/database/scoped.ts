@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Transaction } from "./identity";
-import { adoptIdentity } from "./identity";
+import { adoptIdentity, upsertUser } from "./identity";
 import { database } from "./index";
 
 /**
@@ -32,38 +32,12 @@ export function withUser<T>(
   });
 }
 
-/**
- * Clerk owns the account; this mirrors it into our `user` table the first time
- * we see the id. The row is the anchor every foreign key and every policy
- * depends on, so nothing else can be written for a user until it exists.
- *
- * The insert is allowed by the `user_insert_self` policy precisely because the
- * id being written matches the identity that is writing it.
- */
+/** See `upsertUser`, which this is the scoped wrapper around. */
 export function ensureUser(
   userId: string,
   profile: { displayName?: string | null; avatarUrl?: string | null } = {}
 ) {
-  return withUser(userId, (tx) =>
-    tx.user.upsert({
-      where: { id: userId },
-      create: {
-        id: userId,
-        displayName: profile.displayName ?? null,
-        avatarUrl: profile.avatarUrl ?? null,
-      },
-      // Only presentation fields, and never `role`: a trigger rejects any
-      // attempt to change it, self-promotion included.
-      update: {
-        ...(profile.displayName === undefined
-          ? {}
-          : { displayName: profile.displayName }),
-        ...(profile.avatarUrl === undefined
-          ? {}
-          : { avatarUrl: profile.avatarUrl }),
-      },
-    })
-  );
+  return withUser(userId, (tx) => upsertUser(tx, userId, profile));
 }
 
 /**

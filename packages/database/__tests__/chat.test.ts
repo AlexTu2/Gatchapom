@@ -47,8 +47,8 @@ beforeAll(async () => {
   prisma = appClient(await grantAppLogin(admin));
 
   await admin.query(
-    `INSERT INTO "user" (id, role, updated_at)
-     VALUES ($1, 'MEMBER', now()), ($2, 'MEMBER', now())`,
+    `INSERT INTO "user" (id, role, display_name, updated_at)
+     VALUES ($1, 'MEMBER', 'Ada', now()), ($2, 'MEMBER', 'Bob', now())`,
     [SENDER, READER]
   );
 
@@ -93,6 +93,9 @@ afterAll(async () => {
   await prisma?.$disconnect();
 
   if (admin) {
+    // Messages first and by hand. message_sticker_is_owned_fk is RESTRICT onto
+    // user_sticker, which itself cascades from "user", so deleting the users
+    // alone can fail depending on which cascade Postgres runs first.
     await admin.query(`DELETE FROM "message" WHERE user_id = ANY($1)`, [
       [SENDER, READER],
     ]);
@@ -220,6 +223,14 @@ describe("reading is shared, writing is not", () => {
     // Including the sticker one, joined through to the catalogue.
     const withSticker = fromSender.find((message) => message.sticker !== null);
     expect(withSticker?.sticker?.id).toBe(ownedSticker);
+
+    // And the author's name, which is the field this assertion was missing
+    // when readRoom joined `user` for it: user_select_own hides every account
+    // row but the reader's, so that join returned null for exactly the
+    // messages a room exists to show, and the page dereferenced it.
+    expect(fromSender.every((message) => message.authorName === "Ada")).toBe(
+      true
+    );
   });
 
   it("returns them oldest first, so a page can append", async () => {

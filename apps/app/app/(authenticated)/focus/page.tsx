@@ -1,6 +1,7 @@
 import { auth } from "@repo/auth/server";
 import { balanceOf, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
+import { requireUser } from "@/app/lib/current-user";
 import { Header } from "../components/header";
 import { FocusTimer } from "./components/focus-timer";
 
@@ -10,9 +11,10 @@ export const metadata: Metadata = {
 };
 
 const Focus = async () => {
-  const { userId, redirectToSignIn } = await auth();
+  const userId = await requireUser();
 
   if (!userId) {
+    const { redirectToSignIn } = await auth();
     return redirectToSignIn();
   }
 

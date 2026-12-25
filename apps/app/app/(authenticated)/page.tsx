@@ -1,8 +1,9 @@
-import { auth, currentUser } from "@repo/auth/server";
-import { balanceOf, ensureUser, withUser } from "@repo/database/scoped";
+import { auth } from "@repo/auth/server";
+import { balanceOf, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { requireUser } from "@/app/lib/current-user";
 import { env } from "@/env";
 import { AvatarStack } from "./components/avatar-stack";
 import { Cursors } from "./components/cursors";
@@ -23,20 +24,15 @@ export const metadata: Metadata = {
 };
 
 const App = async () => {
-  const { userId, redirectToSignIn } = await auth();
+  // requireUser is where ensureUser lives now, because every page needs the row
+  // and not only this one — signing in returns people to the page they asked
+  // for, so the dashboard is often not the first one they load.
+  const userId = await requireUser();
 
   if (!userId) {
+    const { redirectToSignIn } = await auth();
     return redirectToSignIn();
   }
-
-  const user = await currentUser();
-
-  // Clerk owns the account; this is the first point at which we need our own
-  // row, because every policy and foreign key hangs off it.
-  await ensureUser(userId, {
-    displayName: user?.firstName ?? null,
-    avatarUrl: user?.imageUrl ?? null,
-  });
 
   const balance = await balanceOf(userId);
 

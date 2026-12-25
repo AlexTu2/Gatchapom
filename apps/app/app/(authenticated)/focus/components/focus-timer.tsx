@@ -2,6 +2,7 @@
 
 import { Button } from "@repo/design-system/components/ui/button";
 import { Progress } from "@repo/design-system/components/ui/progress";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
@@ -94,6 +95,7 @@ export function FocusTimer({
   preferences: Preferences;
   completedSessions: number;
 }) {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [now, setNow] = useState(() => Date.now());
   const [rest, setRest] = useState<Break | null>(null);
@@ -143,13 +145,16 @@ export function FocusTimer({
 
         if (result.ok) {
           onDone?.();
+          // The actions revalidate "/", which is not this page. Without this a
+          // started session does not appear until something else navigates.
+          router.refresh();
           return;
         }
 
         toast.error(result.message ?? "That did not work.");
       });
     },
-    []
+    [router]
   );
 
   if (rest) {

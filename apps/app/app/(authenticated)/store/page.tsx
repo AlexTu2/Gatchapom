@@ -1,6 +1,7 @@
 import { auth } from "@repo/auth/server";
 import { balanceOf, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
+import { requireUser } from "@/app/lib/current-user";
 import { Header } from "../components/header";
 import { PackBuyer } from "./components/pack-buyer";
 
@@ -17,9 +18,10 @@ export const metadata: Metadata = {
  * database anyway. Not shipping the button is the honest version of that.
  */
 const Store = async () => {
-  const { userId, redirectToSignIn } = await auth();
+  const userId = await requireUser();
 
   if (!userId) {
+    const { redirectToSignIn } = await auth();
     return redirectToSignIn();
   }
 

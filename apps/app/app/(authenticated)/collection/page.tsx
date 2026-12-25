@@ -1,6 +1,7 @@
 import { auth } from "@repo/auth/server";
 import { withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
+import { requireUser } from "@/app/lib/current-user";
 import { Header } from "../components/header";
 
 export const metadata: Metadata = {
@@ -9,9 +10,10 @@ export const metadata: Metadata = {
 };
 
 const Collection = async () => {
-  const { userId, redirectToSignIn } = await auth();
+  const userId = await requireUser();
 
   if (!userId) {
+    const { redirectToSignIn } = await auth();
     return redirectToSignIn();
   }
 

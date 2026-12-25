@@ -5,14 +5,8 @@ import { Input } from "@repo/design-system/components/ui/input";
 import { Label } from "@repo/design-system/components/ui/label";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { PREFERENCE_RANGES, savePreferences } from "@/app/actions/preferences";
-
-interface Preferences {
-  longBreakMinutes: number;
-  shortBreakMinutes: number;
-  volume: number;
-  workMinutes: number;
-}
+import { savePreferences } from "@/app/actions/preferences";
+import { PREFERENCE_RANGES, type Preferences } from "@/app/lib/preferences";
 
 const FIELDS: { key: keyof Preferences; label: string; hint: string }[] = [
   {

@@ -3,6 +3,7 @@
 import { auth } from "@repo/auth/server";
 import { withUser } from "@repo/database/scoped";
 import { revalidatePath } from "next/cache";
+import { PREFERENCE_RANGES, type Preferences } from "@/app/lib/preferences";
 
 /**
  * Timer preferences, and nothing load-bearing.
@@ -18,17 +19,6 @@ import { revalidatePath } from "next/cache";
  * `user_timer_preferences_range` so that saying it is not the only thing
  * stopping it.
  */
-
-export const PREFERENCE_RANGES = {
-  workMinutes: { min: 10, max: 60 },
-  shortBreakMinutes: { min: 1, max: 30 },
-  longBreakMinutes: { min: 5, max: 60 },
-  volume: { min: 0, max: 100 },
-} as const;
-
-type Preferences = {
-  [K in keyof typeof PREFERENCE_RANGES]: number;
-};
 
 type Result =
   | { ok: true }

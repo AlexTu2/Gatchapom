@@ -294,6 +294,13 @@ model Message {
   stickerId String?  @map("sticker_id")
   createdAt DateTime @default(now()) @map("created_at")
 
+  /// The author's display name as it was when they wrote this. Denormalised
+  /// because `user_select_own` hides every account row but the reader's, so a
+  /// join for the name returns null for everybody else — which is every message
+  /// a room is there to show. It is also the right answer for chat: a name
+  /// changed later does not rewrite what was said under the old one.
+  authorName String? @map("author_name")
+
   room    Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   sticker Sticker? @relation(fields: [stickerId], references: [id], onDelete: Restrict)

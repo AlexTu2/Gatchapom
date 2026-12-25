@@ -21,6 +21,7 @@ import {
   LayersIcon,
   MessagesSquareIcon,
   Settings2Icon,
+  ShieldIcon,
   StoreIcon,
   TimerIcon,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import { Search } from "./search";
 
 interface GlobalSidebarProperties {
   readonly children: ReactNode;
+  readonly isAdmin: boolean;
 }
 
 /**
@@ -47,7 +49,10 @@ const NAV = [
   { title: "Settings", url: "/settings", icon: Settings2Icon },
 ] as const;
 
-export const GlobalSidebar = ({ children }: GlobalSidebarProperties) => {
+export const GlobalSidebar = ({
+  children,
+  isAdmin,
+}: GlobalSidebarProperties) => {
   const pathname = usePathname();
 
   return (
@@ -87,6 +92,27 @@ export const GlobalSidebar = ({ children }: GlobalSidebarProperties) => {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          {isAdmin && (
+            <SidebarGroup>
+              <SidebarGroupLabel>Admin</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={pathname === "/admin/catalogue"}
+                      tooltip="Catalogue"
+                    >
+                      <Link href="/admin/catalogue">
+                        <ShieldIcon />
+                        <span>Catalogue</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
         </SidebarContent>
         <SidebarFooter>
           <SidebarMenu>

@@ -60,3 +60,42 @@ export async function adoptIdentity(
     );
   }
 }
+
+/**
+ * Mirrors the account into our own `user` table the first time we see the id.
+ *
+ * Clerk owns the account; this row is the anchor every foreign key and every
+ * policy hangs off, so nothing can be written for a user until it exists — and
+ * two migrations have since changed the policy and the grant this depends on,
+ * which is why it lives here, where a test as the application role can reach
+ * it, rather than inside the `server-only` module.
+ *
+ * `role` is never written. The insert policy requires 'MEMBER' and the column
+ * is not in the application's UPDATE grant at all, so this could not promote
+ * anyone even if it tried to.
+ */
+export function upsertUser(
+  tx: Transaction,
+  userId: string,
+  profile: { displayName?: string | null; avatarUrl?: string | null } = {}
+) {
+  return tx.user.upsert({
+    where: { id: userId },
+    create: {
+      id: userId,
+      displayName: profile.displayName ?? null,
+      avatarUrl: profile.avatarUrl ?? null,
+    },
+    // Only what was actually supplied, so a page that knows nothing about the
+    // profile does not blank out what another one set.
+    update: {
+      ...(profile.displayName === undefined
+        ? {}
+        : { displayName: profile.displayName }),
+      ...(profile.avatarUrl === undefined
+        ? {}
+        : { avatarUrl: profile.avatarUrl }),
+    },
+    select: { id: true, role: true, displayName: true },
+  });
+}
