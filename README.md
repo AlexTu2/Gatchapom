@@ -370,9 +370,18 @@ last file is a key past every policy in the schema. `/export` leads
 `.gitignore` with "NEVER commit" on it and is in `.git/info/exclude` too; none
 of that reaches the CLI, which is not git. The root `.vercelignore` now repeats
 every secret-bearing path and allows the `.env.example` files back in, and the
-deployments made after it carry none of the above — checked with
-`list_deployment_files`, not assumed. The deployments made before it still
-exist, and the password in that file has not been changed.
+deployments made after it carry none of the above.
+
+All of that is measured rather than assumed. Every deployment in both projects
+was walked through `/v6/deployments/{id}/files`: a deployment Vercel built from
+the GitHub clone has no uploaded tree at all and cannot carry any of this, and
+of the ones built from this machine exactly five still hold 148 leaked files
+each — `gatchapom` `dpl_F448XK6i…` and `dpl_6276txKM…`, `gatchapom-api`
+`dpl_2vdkYg5B…`, `dpl_DPvNd3td…` and `dpl_9oG9t2nm…`. The source is not served
+to the public: `/_src` on a deployment redirects to the Vercel dashboard, so
+the audience is whoever can sign in to the account. None of the five is the
+current production deployment any more; deleting them and rotating the
+`gatchapom_owner` password are both still outstanding.
 
 ### Deployment protection
 
@@ -399,9 +408,20 @@ node --env-file=.env.local scripts/smoke.mjs \
 ```
 
 Without it, `scripts/smoke.mjs` says so rather than reporting a broken app.
-`gatchapom-api` is not protected: its only unauthenticated surface is
-`/health`, which answers `OK` or a status and nothing else, and protecting it
-would wall off that check for no gain.
+
+`gatchapom-api` is deliberately left unprotected, so that the one check worth
+running from anywhere keeps working. It has four routes and none of them is a
+way in:
+
+| Route | What an anonymous caller gets |
+|---|---|
+| `GET /health` | `OK`, or `ISOLATION NOT ENFORCED` / `DATABASE UNREACHABLE` with a status. No row data either way. |
+| `GET /cron/keep-alive` | `OK`. It runs `SELECT 1` and nothing else — no secret check, so anyone may call it, and all they can do is keep the Neon compute awake. |
+| `POST /webhooks/auth` | Rejected unless the svix signature verifies against `CLERK_WEBHOOK_SECRET`. |
+| `POST /webhooks/payments` | Rejected unless the Stripe signature verifies. |
+
+Protecting it anyway is a one-line project setting if that trade stops looking
+right.
 
 ## Parity with v1
 

@@ -129,13 +129,19 @@ this instance; if it starts to, the fix is `clerkSetup()` in a global setup plus
   accounts**, not `delete from ledger_entry`:
 
   ```sql
-  delete from ledger_entry
-   where user_id in (select id from "user" where clerk_id in (:admin, :member));
+  -- `user.id` IS the Clerk user id; there is no separate clerk_id column.
+  delete from ledger_entry where user_id in (:admin_clerk_id, :member_clerk_id);
   ```
 
-  Unscoped deletes were safe while the database held nobody else. The moment a
-  real person signs up to the beta they are not, and the statement looks
-  identical. Pack and sticker codes carry a per-run suffix so repeat runs do
+  The same `user_id in (…)` filter covers `focus_session`, `pack_opening`,
+  `user_sticker` and `message`. The per-run `pack` and `sticker` rows are not
+  user-scoped and have to go by their code suffix instead, and
+  `user.completed_sessions` has to be set back by hand.
+
+  Unscoped deletes were safe while the database held nobody else — on
+  2026-12-25 `select id from "user"` returned exactly the two test accounts.
+  The moment a real person signs up to the beta they are not, and the
+  statement looks identical. Pack and sticker codes carry a per-run suffix so repeat runs do
   not collide. The bonus lands on every fourth completion and the account's
   count carries across runs, so the earning assertion accepts 4 or 54 and
   nothing else.
