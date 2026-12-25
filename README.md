@@ -150,6 +150,17 @@ against a Postgres service container built from empty. Neither needs a secret.
 `dependsOn: ["^build", "test"]`, so anything reachable from `test` would run
 during every build, including Vercel's, where there is no database.
 
+### The browser gates, which have not run
+
+`e2e/` holds a Playwright spec for each of the two plan gates that needs a real
+browser — Phase 3's "earn, then open a pack" and Phase 4's two-browser sticker
+test. **Neither has ever been executed**, because both need a deployed URL and
+two Clerk accounts and neither exists yet. They are committed so the gates are
+executable rather than still to be designed; `e2e/README.md` says exactly what
+is missing, how long they take and why, and which half of the Phase 4 gate a
+browser can only partly make. Nothing in CI runs them, and a committed spec is
+not a passing one.
+
 ## Rules v2 keeps
 
 - Only server actions write the wallet, and every change is a ledger row.

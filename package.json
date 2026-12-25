@@ -17,10 +17,12 @@
     "db:push": "cd packages/database && bunx prisma format && bunx prisma generate && bunx prisma db push",
     "clean": "git clean -xdf node_modules",
     "test:db": "cd packages/database && vitest run --config vitest.config.mts",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.6",
+    "@playwright/test": "^1.66.1",
     "@repo/typescript-config": "workspace:*",
     "@turbo/gen": "^2.8.14",
     "@types/node": "^25.3.5",
