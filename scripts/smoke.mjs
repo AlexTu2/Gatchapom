@@ -97,13 +97,21 @@ async function main() {
 
   // 3. The database answers and the policies are in force for it.
   try {
-    const response = await fetch(new URL("/health", apiUrl), { headers });
+    const response = await fetch(new URL("/health", apiUrl), {
+      headers,
+      redirect: "manual",
+    });
     const body = (await response.text()).trim();
+    const walled =
+      VERCEL_LOGIN.test(response.headers.get("location") ?? "") ||
+      VERCEL_LOGIN.test(body.slice(0, 4000));
 
     record(
       "row-level security is in force in production",
       response.status === 200 && body === "OK",
-      `got ${response.status} "${body}" — "ISOLATION NOT ENFORCED" means DATABASE_URL names a table owner, a superuser or a BYPASSRLS role, and every policy in the schema is being skipped`
+      walled
+        ? `Vercel Authentication answered this, not the API: ${response.status}. Set VERCEL_AUTOMATION_BYPASS_SECRET and run again — the database was never reached.`
+        : `got ${response.status} "${body.slice(0, 200)}" — "ISOLATION NOT ENFORCED" means DATABASE_URL names a table owner, a superuser or a BYPASSRLS role, and every policy in the schema is being skipped`
     );
   } catch (error) {
     record(

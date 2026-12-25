@@ -409,19 +409,23 @@ node --env-file=.env.local scripts/smoke.mjs \
 
 Without it, `scripts/smoke.mjs` says so rather than reporting a broken app.
 
-`gatchapom-api` is deliberately left unprotected, so that the one check worth
-running from anywhere keeps working. It has four routes and none of them is a
-way in:
+`gatchapom-api` is protected the same way, and shares the one bypass secret,
+so `VERCEL_AUTOMATION_BYPASS_SECRET` covers both projects. Its four routes and
+what each would have given an anonymous caller:
 
-| Route | What an anonymous caller gets |
+| Route | Without the wall |
 |---|---|
 | `GET /health` | `OK`, or `ISOLATION NOT ENFORCED` / `DATABASE UNREACHABLE` with a status. No row data either way. |
-| `GET /cron/keep-alive` | `OK`. It runs `SELECT 1` and nothing else — no secret check, so anyone may call it, and all they can do is keep the Neon compute awake. |
+| `GET /cron/keep-alive` | `OK`. It runs `SELECT 1` and nothing else — no secret check, so anyone could call it and keep the Neon compute awake. This is the one the wall actually buys something on. |
 | `POST /webhooks/auth` | Rejected unless the svix signature verifies against `CLERK_WEBHOOK_SECRET`. |
 | `POST /webhooks/payments` | Rejected unless the Stripe signature verifies. |
 
-Protecting it anyway is a one-line project setting if that trade stops looking
-right.
+Vercel's scheduled cron invocations are exempt from deployment protection, so
+the nightly `/cron/keep-alive` still runs.
+
+Without the secret, `scripts/smoke.mjs` now reports 1/3 and says Vercel's
+login answered both of the last two checks, rather than printing the login
+page's HTML as though it were a health response.
 
 ## Parity with v1
 
