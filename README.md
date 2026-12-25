@@ -44,15 +44,62 @@ feature instead of breaking the build. Copy `apps/app/.env.example` when you hav
 real values; do not commit a file of empty placeholders, since an empty string
 fails env validation where an absent key passes.
 
+## The data layer
+
+A balance is never stored. It is `sum(delta)` over a user's `ledger_entry`
+rows, so "only server actions write, and every change is a ledger row" is a
+property of the schema rather than a habit. The ledger has no `UPDATE` or
+`DELETE` policy at all, and under row-level security an operation with no
+matching policy is refused — the database makes it append-only.
+
+Every domain table carries RLS. The policies read the current identity from
+`app.user_id`, which `withUser()` in `packages/database/scoped.ts` sets per
+transaction with `set_config(..., true)`. Transaction-local is the point: a
+session-level setting would outlive the request and serve one user's rows to
+whoever got the pooled connection next. **A query that skips `withUser` sees
+nothing**, because an unset identity compares as NULL and denies.
+
+The application connects as `gatchapom_app`, which owns no tables and has
+neither superuser nor `BYPASSRLS` — all three would skip policies. The
+migration creates it with no password, so no credential sits in migration
+history; whoever deploys runs `ALTER ROLE "gatchapom_app" LOGIN PASSWORD '...'`
+separately, which is why the migrate URL and the runtime URL are different
+users.
+
+### Running it locally
+
+A throwaway Postgres, on 5435 because 5432 and 5433 are taken on the usual dev
+machine:
+
+```bash
+docker run -d --rm --name gatchapom-test-pg \
+  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=gatchapom \
+  -p 127.0.0.1:5435:5432 postgres:18-alpine
+
+export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5435/gatchapom"
+bun run migrate:deploy   # builds the schema from empty
+bun run test:db          # proves isolation as gatchapom_app
+
+docker rm -f gatchapom-test-pg
+```
+
+Use `127.0.0.1`, not `localhost`: Prisma resolves the latter to IPv6 and fails
+with P1001 against a Docker Desktop port mapping.
+
 ## Checks
 
 ```bash
 bun run check   # biome / ultracite
 bun run build   # turbo build; its test task runs first
+bun run test:db # row-level security, needs a migrated Postgres
 ```
 
-CI runs both on every push and pull request, with placeholder env values and no
-secrets.
+CI runs `check` and `build` in one job, and the isolation test in a separate one
+against a Postgres service container built from empty. Neither needs a secret.
+
+`test:db` is deliberately not called `test`: turbo declares `build` as
+`dependsOn: ["^build", "test"]`, so anything reachable from `test` would run
+during every build, including Vercel's, where there is no database.
 
 ## Rules v2 keeps
 

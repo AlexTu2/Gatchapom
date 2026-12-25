@@ -14,7 +14,8 @@
     "migrate": "cd packages/database && bunx prisma format && bunx prisma generate && bunx prisma migrate dev",
     "migrate:deploy": "cd packages/database && bunx prisma generate && bunx prisma migrate deploy",
     "db:push": "cd packages/database && bunx prisma format && bunx prisma generate && bunx prisma db push",
-    "clean": "git clean -xdf node_modules"
+    "clean": "git clean -xdf node_modules",
+    "test:db": "cd packages/database && vitest run --config vitest.config.mts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.6",

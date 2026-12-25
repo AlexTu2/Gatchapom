@@ -7,7 +7,8 @@
     "analyze": "prisma generate --no-hints --schema=./prisma/schema.prisma",
     "build": "prisma generate --no-hints --schema=./prisma/schema.prisma",
     "clean": "git clean -xdf .cache .turbo dist node_modules",
-    "typecheck": "tsc --noEmit --emitDeclarationOnly false"
+    "typecheck": "tsc --noEmit --emitDeclarationOnly false",
+    "test:db": "vitest run --config vitest.config.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2",
@@ -23,9 +24,11 @@
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/node": "25.3.5",
+    "@types/pg": "^8.15.6",
     "@types/ws": "^8.18.1",
     "bufferutil": "^4.1.0",
     "dotenv": "^16.5.0",
+    "pg": "^8.16.3",
     "prisma": "7.4.2",
     "typescript": "^5.9.3"
   }
