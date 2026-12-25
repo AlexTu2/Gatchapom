@@ -19,8 +19,11 @@ const Collection = async () => {
 
   // No `where` on the user: the policy is what narrows this, and the isolation
   // test is what proves the policy does.
-  const owned = await withUser(userId, (tx) =>
-    tx.userSticker.findMany({
+  // The catalogue count comes from the same transaction. `sticker` is readable
+  // to everyone — it is the shop window, not anybody's property — so this is
+  // how many there are to find, not how many this user may see.
+  const { owned, catalogue } = await withUser(userId, async (tx) => ({
+    owned: await tx.userSticker.findMany({
       orderBy: [{ count: "desc" }, { firstOwnedAt: "asc" }],
       select: {
         count: true,
@@ -34,8 +37,9 @@ const Collection = async () => {
           },
         },
       },
-    })
-  );
+    }),
+    catalogue: await tx.sticker.count(),
+  }));
 
   const total = owned.reduce((sum, row) => sum + row.count, 0);
 
@@ -52,6 +56,10 @@ const Collection = async () => {
             <p className="text-muted-foreground text-sm">Different ones</p>
             <p className="font-semibold text-3xl tabular-nums">
               {owned.length}
+              <span className="font-normal text-base text-muted-foreground">
+                {" "}
+                of {catalogue}
+              </span>
             </p>
           </div>
         </div>

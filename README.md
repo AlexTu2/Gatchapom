@@ -306,7 +306,7 @@ rather than quietly dropped.
 |---|---|
 | Earn Micro Leons through completed sessions | **Mechanics yes, name blocked.** Sessions pay by the minute with a bonus on every fourth. The currency is unnamed here: "Micro Leons" is v1's, and the v2 demo ships a neutral name. |
 | Buy and open sticker packs with animated experience | **Yes.** `/store`. The drawn cards reveal one after another. The draw itself is the server's, with `crypto.randomInt`, and every card is recorded. |
-| Track your collection progress | **Yes.** `/collection`, plus the counts on the dashboard. |
+| Track your collection progress | **Yes.** `/collection` shows how many stickers you hold, and how many distinct ones out of the whole catalogue — progress, not just a tally — plus the counts on the dashboard. |
 
 ### Sticker collections
 
