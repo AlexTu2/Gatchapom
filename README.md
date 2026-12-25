@@ -109,6 +109,7 @@ docker run -d --rm --name gatchapom-test-pg \
 
 export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5435/gatchapom"
 bun run migrate:deploy   # builds the schema from empty
+bun run seed             # the starter pack; admin-write, so not the app's job
 bun run test:db          # proves isolation and the economy as gatchapom_app
 
 docker rm -f gatchapom-test-pg

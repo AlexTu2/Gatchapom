@@ -2,6 +2,7 @@ import { auth, currentUser } from "@repo/auth/server";
 import { balanceOf, ensureUser, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { env } from "@/env";
 import { AvatarStack } from "./components/avatar-stack";
 import { Cursors } from "./components/cursors";
@@ -39,12 +40,26 @@ const App = async () => {
 
   const balance = await balanceOf(userId);
 
-  const collection = await withUser(userId, (tx) =>
-    tx.userSticker.aggregate({
-      _sum: { count: true },
-      _count: { stickerId: true },
-    })
-  );
+  const [collection, completed, running] = await Promise.all([
+    withUser(userId, (tx) =>
+      tx.userSticker.aggregate({
+        _sum: { count: true },
+        _count: { stickerId: true },
+      })
+    ),
+    withUser(userId, (tx) =>
+      tx.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { completedSessions: true },
+      })
+    ),
+    withUser(userId, (tx) =>
+      tx.focusSession.findFirst({
+        where: { state: "RUNNING" },
+        select: { earnsAt: true },
+      })
+    ),
+  ]);
 
   const distinctStickers = collection._count.stickerId;
   const totalStickers = collection._sum.count ?? 0;
@@ -78,14 +93,50 @@ const App = async () => {
             </p>
           </div>
           <div className="rounded-xl bg-muted/50 p-6">
-            <p className="text-muted-foreground text-sm">Focus</p>
-            <p className="font-semibold text-3xl tabular-nums">—</p>
+            <p className="text-muted-foreground text-sm">Sessions finished</p>
+            <p className="font-semibold text-3xl tabular-nums">
+              {completed.completedSessions}
+            </p>
             <p className="text-muted-foreground text-xs">
-              the timer arrives with the economy
+              counted by the server, which is what decides the bonus
             </p>
           </div>
         </div>
-        <div className="min-h-[100vh] flex-1 rounded-xl bg-muted/50 md:min-h-min" />
+        <div className="flex flex-1 flex-col gap-2 rounded-xl bg-muted/50 p-6">
+          {running ? (
+            <>
+              <p className="font-medium">A session is running.</p>
+              <p className="text-muted-foreground text-sm">
+                It earns from{" "}
+                {running.earnsAt.toLocaleTimeString("en-GB", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+                , by the server&apos;s clock and no other.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-medium">Nothing running.</p>
+              <p className="text-muted-foreground text-sm">
+                Start a session on Focus, then spend what it pays in the Store.
+              </p>
+            </>
+          )}
+          <p className="mt-auto text-muted-foreground text-xs">
+            <Link className="underline" href="/focus">
+              Focus
+            </Link>{" "}
+            ·{" "}
+            <Link className="underline" href="/store">
+              Store
+            </Link>{" "}
+            ·{" "}
+            <Link className="underline" href="/collection">
+              Collection
+            </Link>
+          </p>
+        </div>
       </div>
     </>
   );

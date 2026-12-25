@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import type { LedgerReason } from "./generated/client";
+import type { LedgerReason, Rarity } from "./generated/client";
 import type { Transaction } from "./scoped";
 
 /**
@@ -259,15 +259,24 @@ interface Candidate {
   weight: number;
 }
 
+/** What an opening drew, in the order it drew it. */
+export interface DrawnCard {
+  name: string;
+  openingId: string;
+  position: number;
+  rarity: Rarity;
+  stickerId: string;
+}
+
 /**
  * Weighted draw. `random` is injectable so a test can pin it; production always
  * gets crypto.randomInt, never Math.random — v1 rolled in the browser with
  * Math.random and then told the server what it had won.
  */
-export function drawSticker(
-  candidates: Candidate[],
+export function drawSticker<T extends Candidate>(
+  candidates: T[],
   random: (maxExclusive: number) => number = randomInt
-): Candidate {
+): T {
   if (candidates.length === 0) {
     throw new EconomyError("PACK_EMPTY", "That pack has no stickers in it.");
   }
@@ -287,7 +296,7 @@ export function drawSticker(
 
   // Unreachable while every weight is positive, which a CHECK constraint
   // guarantees.
-  return candidates.at(-1) as Candidate;
+  return candidates.at(-1) as T;
 }
 
 export async function openPacks(
@@ -314,7 +323,7 @@ export async function openPacks(
       cardCount: true,
       stickers: {
         where: { active: true },
-        select: { id: true, weight: true },
+        select: { id: true, weight: true, name: true, rarity: true },
       },
     },
   });
@@ -337,6 +346,7 @@ export async function openPacks(
   }
 
   const openings: { openingId: string; stickerIds: string[] }[] = [];
+  const drawn: DrawnCard[] = [];
 
   for (let packIndex = 0; packIndex < packCount; packIndex++) {
     const opening = await tx.packOpening.create({
@@ -358,22 +368,29 @@ export async function openPacks(
     const stickerIds: string[] = [];
 
     for (let position = 0; position < pack.cardCount; position++) {
-      const drawn = drawSticker(pack.stickers, random);
-      stickerIds.push(drawn.id);
+      const card = drawSticker(pack.stickers, random);
+      stickerIds.push(card.id);
+      drawn.push({
+        openingId: opening.id,
+        stickerId: card.id,
+        name: card.name,
+        rarity: card.rarity,
+        position,
+      });
 
       // The draw is recorded, so an opening can be audited after the fact.
       await tx.packOpeningCard.create({
         data: {
           openingId: opening.id,
           userId,
-          stickerId: drawn.id,
+          stickerId: card.id,
           position,
         },
       });
 
       await tx.userSticker.upsert({
-        where: { userId_stickerId: { userId, stickerId: drawn.id } },
-        create: { userId, stickerId: drawn.id, count: 1 },
+        where: { userId_stickerId: { userId, stickerId: card.id } },
+        create: { userId, stickerId: card.id, count: 1 },
         update: { count: { increment: 1 } },
       });
     }
@@ -384,6 +401,7 @@ export async function openPacks(
   return {
     spent: cost,
     openings,
+    drawn,
     balance: await balanceWithin(tx, userId),
   };
 }

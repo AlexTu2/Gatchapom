@@ -72,9 +72,25 @@ export async function abandonSession(sessionId: string) {
 }
 
 export async function buyPacks(packId: string, packCount: number) {
-  const result = await asCurrentUser((userId) =>
-    withUser(userId, (tx) => openPacks(tx, userId, packId, packCount))
-  );
+  const result = await asCurrentUser(async (userId) => {
+    const opened = await withUser(userId, (tx) =>
+      openPacks(tx, userId, packId, packCount)
+    );
+
+    // Only what the page shows, and nothing it is given is ever accepted back.
+    // The key is the server's own coordinate for the card — its opening and the
+    // position within it — because a pack can legitimately draw the same
+    // sticker twice and the name alone would not distinguish them.
+    return {
+      spent: opened.spent,
+      balance: opened.balance,
+      drawn: opened.drawn.map((card) => ({
+        key: `${card.openingId}:${card.position}`,
+        name: card.name,
+        rarity: card.rarity as string,
+      })),
+    };
+  });
 
   revalidatePath("/");
   return result;

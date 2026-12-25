@@ -1,0 +1,92 @@
+import { auth } from "@repo/auth/server";
+import { withUser } from "@repo/database/scoped";
+import type { Metadata } from "next";
+import { Header } from "../components/header";
+
+export const metadata: Metadata = {
+  title: "Collection",
+  description: "What you own, keyed by sticker and not by file name.",
+};
+
+const Collection = async () => {
+  const { userId, redirectToSignIn } = await auth();
+
+  if (!userId) {
+    return redirectToSignIn();
+  }
+
+  // No `where` on the user: the policy is what narrows this, and the isolation
+  // test is what proves the policy does.
+  const owned = await withUser(userId, (tx) =>
+    tx.userSticker.findMany({
+      orderBy: [{ count: "desc" }, { firstOwnedAt: "asc" }],
+      select: {
+        count: true,
+        firstOwnedAt: true,
+        sticker: {
+          select: {
+            id: true,
+            name: true,
+            rarity: true,
+            pack: { select: { name: true } },
+          },
+        },
+      },
+    })
+  );
+
+  const total = owned.reduce((sum, row) => sum + row.count, 0);
+
+  return (
+    <>
+      <Header page="Collection" pages={["Gatchapom"]} />
+      <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
+        <div className="grid auto-rows-min gap-4 md:grid-cols-2">
+          <div className="rounded-xl bg-muted/50 p-6">
+            <p className="text-muted-foreground text-sm">Stickers owned</p>
+            <p className="font-semibold text-3xl tabular-nums">{total}</p>
+          </div>
+          <div className="rounded-xl bg-muted/50 p-6">
+            <p className="text-muted-foreground text-sm">Different ones</p>
+            <p className="font-semibold text-3xl tabular-nums">
+              {owned.length}
+            </p>
+          </div>
+        </div>
+
+        {owned.length === 0 ? (
+          <div className="rounded-xl bg-muted/50 p-6">
+            <p className="font-medium">Nothing yet.</p>
+            <p className="text-muted-foreground text-sm">
+              Finish a session, then open a pack.
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-3 rounded-xl bg-muted/50 p-6 md:grid-cols-3">
+            {owned.map((row) => (
+              <div
+                className="flex items-center justify-between gap-4 rounded-lg border p-4"
+                key={row.sticker.id}
+              >
+                <div>
+                  <p className="font-medium">{row.sticker.name}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {row.sticker.rarity.toLowerCase()} · {row.sticker.pack.name}
+                  </p>
+                </div>
+                <p className="font-semibold tabular-nums">×{row.count}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <p className="text-muted-foreground text-xs">
+          Keyed by sticker id. v1 keyed a collection by the sticker&apos;s file
+          name, so renaming a file silently erased it from every collection.
+        </p>
+      </div>
+    </>
+  );
+};
+
+export default Collection;
