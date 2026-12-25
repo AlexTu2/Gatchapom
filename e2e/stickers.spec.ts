@@ -5,7 +5,8 @@ import { admin, member, signIn } from "./helpers";
  * PHASE 4 GATE — "A two-browser test shows a sent sticker in the second
  * browser and rejects an unowned one."
  *
- * UNRUN. No Clerk accounts and no deployment exist yet. See e2e/README.md.
+ * Passing as of 2026-12-25, against a production build on localhost talking
+ * to the Neon database. See e2e/README.md for what it needs.
  *
  * It needs the admin account to own at least one sticker, which the Phase 3
  * spec arranges. It does not depend on *which* sticker: it reads the picker

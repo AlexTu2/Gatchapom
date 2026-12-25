@@ -1,37 +1,50 @@
-# End-to-end specs — **never run**
+# End-to-end specs
 
-Two specs live here, one per plan gate:
+Three specs across two files, one file per plan gate:
 
 | File | Gate |
 |---|---|
 | `earn-and-open.spec.ts` | Phase 3 — "a Playwright 'earn, then open a pack' test passes on the beta URL" |
 | `stickers.spec.ts` | Phase 4 — "a two-browser test shows a sent sticker in the second browser and rejects an unowned one" |
 
-**Neither has ever been executed.** They are written so the gates are
-executable rather than still to be designed, and this file exists so nobody
-reads a committed spec as a passing one. Nothing in CI runs them.
+**All three passed on 2026-12-25**, against a production build (`bun run build`
+then `bun run start`) on `http://localhost:3000`, talking to the Neon
+`gatchapom-v2` database as the `gatchapom_app` role. Run time 10.8 minutes, of
+which 10.3 is the focus spec waiting out a real session. Nothing in CI runs
+them — they need a deployment and two real Clerk accounts, so they stay a
+manual gate.
 
-## What they need before they can run
+What the database held afterwards, which is the gate restated in rows:
 
-1. **A deployment.** `E2E_BASE_URL` must point at a running app with a
-   migrated, seeded database. There is deliberately no `webServer` in
-   `playwright.config.ts`: the gate says "on the beta URL".
+| | |
+|---|---|
+| `focus_session` | 1, `COMPLETED` |
+| `ledger_entry` | `SESSION_REWARD +4` carrying the session id, `PACK_PURCHASE −4` carrying the opening id |
+| `pack_opening` | 1 |
+| `user_sticker` | 1 |
+| `message` | 2 |
+
+## What they need
+
+1. **A running app.** `E2E_BASE_URL` must point at one with a migrated, seeded
+   database. There is deliberately no `webServer` in `playwright.config.ts`:
+   the gate says "on the beta URL". A local `bun run start` satisfies it; `bun
+   --bun next dev` does not, because Turbopack's dev server fails to load the
+   `node:crypto` chunk and every page 500s.
 2. **Two Clerk accounts**, as `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` and
-   `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD`. The first must be an admin,
-   which is a database edit — there is no route that grants it:
+   `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD`. Use `+clerk_test` addresses on a
+   development instance — see the sign-in note below. The first must be an
+   admin, which is a database edit; there is no route that grants it:
    ```sql
    UPDATE "user" SET role = 'ADMIN' WHERE id = '<clerk user id>';
    ```
    The user has to sign in once before that row exists.
 3. **Browsers**: `bunx playwright install chromium`.
-4. **`@clerk/testing`**, almost certainly. Clerk's bot protection refuses
-   automated sign-ins without a testing token, so `signIn` in `helpers.ts`
-   will likely fail on the first attempt. The fix is `clerkSetup()` in a
-   global setup plus `setupClerkTestingToken({ page })` before each `goto`.
-   It is not installed, because installing a dependency to support a spec that
-   cannot run yet is worse than writing down what it will need.
 
-Then:
+The six variables are read from a gitignored `.env.local` at the repo root by
+`playwright.config.ts` itself, because `playwright test` runs under Node, which
+does not load it the way `bun` does. A variable already in the environment
+wins, so they can also be passed in:
 
 ```sh
 E2E_BASE_URL=https://… \
@@ -40,12 +53,36 @@ E2E_MEMBER_EMAIL=… E2E_MEMBER_PASSWORD=… \
 bun run test:e2e
 ```
 
-## Things that will surprise whoever runs them first
+Do not pipe that command into `head` or any other short reader. Playwright's
+reporter dies on the SIGPIPE and the run hangs at 0 % CPU with three tests
+still "running" and nothing written to the database.
 
-- **They take about twelve minutes.** The focus spec waits out a real
-  ten-minute session. The server stamps start and finish and allows five
-  seconds of skew, so there is no way to hurry it — and a switch that could
-  is the precise thing v1 got wrong.
+## Signing in
+
+Clerk asks for a six-digit code the first time it sees a device, and a fresh
+Playwright profile is always a new device — so this is asked on every run, of
+every account. Both accounts are `+clerk_test` addresses on a development
+instance, where Clerk sends no mail and accepts the fixed code `424242`;
+`helpers.ts` types that. This is Clerk's documented path for automated sign-in,
+not a setting that weakens the instance, and it does nothing on a production
+instance unless Test mode is on there.
+
+Two other things in `helpers.ts` are there because Clerk's form has more on it
+than it looks: the "Continue" button is matched `exact`, because a development
+instance also renders "Continue with Google", and the password field is matched
+as `input#password-field` rather than by label, because the "Show password"
+toggle is also labelled for it. Both were strict-mode violations.
+
+`@clerk/testing` is still not installed. Clerk's bot protection has not refused
+this instance; if it starts to, the fix is `clerkSetup()` in a global setup plus
+`setupClerkTestingToken({ page })` before each `goto`.
+
+## Things that surprise whoever runs them
+
+- **They take about eleven minutes.** The focus spec waits out a real ten-minute
+  session. The server stamps start and finish and allows five seconds of skew,
+  so there is no way to hurry it — and a switch that could is the precise thing
+  v1 got wrong.
 - **The seeded starter pack costs 40 coins and ten minutes earns 4.** Earning
   one honestly is a hundred minutes, so the spec creates a four-coin pack
   through `/admin/catalogue` first. That is why it needs an admin.
@@ -55,10 +92,13 @@ bun run test:e2e
   the two files share no names, only that precondition. `workers: 1` and
   `fullyParallel: false` are set for that and because both drive the same two
   accounts.
-- **Each run leaves rows behind** — a pack, a sticker, a session, a ledger
-  entry, a message. Nothing is torn down: the ledger is append-only by GRANT,
-  so a test cannot clean up after itself even if it wanted to. Pack and
-  sticker codes carry a per-run suffix so repeat runs do not collide.
+- **Each run leaves rows behind** — a pack, a sticker, a session, two ledger
+  entries, an opening, a message. Nothing is torn down: the ledger is
+  append-only by GRANT, so a test cannot clean up after itself even if it
+  wanted to. Pack and sticker codes carry a per-run suffix so repeat runs do
+  not collide. The bonus lands on every fourth completion and the account's
+  count carries across runs, so the earning assertion accepts 4 or 54 and
+  nothing else.
 - **"Rejects an unowned one" is tested by replaying a request, not by
   pressing a button.** The composer only offers stickers you own, so there is
   no button for the member to press. The spec therefore captures the server

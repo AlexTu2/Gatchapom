@@ -20,7 +20,10 @@
       "!packages/collaboration/config.ts",
       // Phase 0 preservation artifact: kept byte-identical to the run that
       // produced export/manifest.json, so it is not reformatted.
-      "!scripts/export-appwrite.mjs"
+      "!scripts/export-appwrite.mjs",
+      // Written by `infisical init` with four-space indent. Reformatting it
+      // only means the next `init` fails the check again.
+      "!.infisical.json"
     ]
   }
 }

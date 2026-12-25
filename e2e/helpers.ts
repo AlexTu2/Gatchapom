@@ -1,12 +1,44 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * Helpers shared by the two gate specs. Unrun — see e2e/README.md.
+ * Helpers shared by the two gate specs. See e2e/README.md — in particular
+ * for why signing in types a fixed six-digit code.
  */
 
 const EMAIL_FIELD = /email/i;
-const PASSWORD_FIELD = /password/i;
-const CONTINUE = /continue/i;
+/**
+ * The input itself, not a label match. `/password/i` also matched Clerk's
+ * "Show password" toggle button, so the fill died on a strict-mode violation.
+ * The email step above is left as a label match because it resolves to one
+ * element — Clerk renders no second control beside it.
+ */
+const PASSWORD_FIELD = "input#password-field";
+/**
+ * Exact, because Clerk's sign-in also renders "Continue with Google" when the
+ * instance has a social connection enabled — a development instance does by
+ * default. `/continue/i` matched both and every sign-in died on a strict-mode
+ * violation.
+ */
+const CONTINUE = "Continue";
+/**
+ * Clerk's new-device step. Every Playwright run gets a fresh browser profile,
+ * so every run is a new device and this is asked for every time.
+ */
+const VERIFICATION_PROMPT = "Enter verification code";
+/**
+ * Clerk's fixed test code. Both accounts are `+clerk_test` addresses on a
+ * development instance, where Clerk sends no mail at all and accepts exactly
+ * this code — its documented path for automated sign-in, not a setting that
+ * weakens the instance. It does nothing on a production instance.
+ */
+const TEST_CODE = "424242";
+/**
+ * Long enough for Clerk to decide, short enough that a sign-in which is
+ * genuinely broken reports it. Without a bound, a step that never appears
+ * hangs until the fifteen-minute test timeout and the failure says only that
+ * the test ran out of time.
+ */
+const CLERK_STEP_MS = 20_000;
 const BALANCE_LABEL = /^Balance$/;
 const COLLECT = /^Collect$/;
 const SKIP_THE_BREAK = /^Skip the break$/;
@@ -45,25 +77,51 @@ export function member(): Account {
 }
 
 /**
+ * Clears Clerk's "You're signing in from a new device" step when it appears.
+ *
+ * Clerk's own OTP field submits itself once the sixth digit lands, so there is
+ * no button to press afterwards. The step is skipped when Clerk already trusts
+ * the device, which is why a missing box returns quietly rather than failing —
+ * what proves the sign-in landed is the `waitForURL` that follows it.
+ */
+async function passDeviceCheck(page: Page): Promise<void> {
+  const code = page.getByRole("textbox", { name: VERIFICATION_PROMPT });
+  const asked = await code
+    .waitFor({ state: "visible", timeout: CLERK_STEP_MS })
+    .then(
+      () => true,
+      () => false
+    );
+
+  if (!asked) {
+    return;
+  }
+
+  await code.pressSequentially(TEST_CODE);
+}
+
+/**
  * Signs in through Clerk's own hosted form.
  *
- * Clerk's bot protection will refuse an automated sign-in unless the run is
- * carrying a testing token. When these specs are first run, expect this to be
- * the first thing that fails, and the fix is `@clerk/testing`:
- * `clerkSetup()` in a global setup plus `setupClerkTestingToken({ page })`
- * before each `goto`. That package is not installed, so this helper does the
- * plain thing and the README says why.
+ * Clerk's bot protection can refuse an automated sign-in unless the run is
+ * carrying a testing token. It has not refused this instance, so `@clerk/testing`
+ * stays uninstalled; if it ever does, the fix is `clerkSetup()` in a global
+ * setup plus `setupClerkTestingToken({ page })` before each `goto`.
  */
 export async function signIn(page: Page, account: Account): Promise<void> {
   await page.goto("/sign-in");
 
   await page.getByLabel(EMAIL_FIELD).fill(account.email);
-  await page.getByRole("button", { name: CONTINUE }).click();
+  await page.getByRole("button", { exact: true, name: CONTINUE }).click();
 
-  await page.getByLabel(PASSWORD_FIELD).fill(account.password);
-  await page.getByRole("button", { name: CONTINUE }).click();
+  await page.locator(PASSWORD_FIELD).fill(account.password);
+  await page.getByRole("button", { exact: true, name: CONTINUE }).click();
 
-  await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+  await passDeviceCheck(page);
+
+  await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"), {
+    timeout: CLERK_STEP_MS,
+  });
 }
 
 /** The balance as the store page shows it. */

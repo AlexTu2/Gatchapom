@@ -5,7 +5,8 @@ import { admin, balanceOnStore, finishSession, signIn } from "./helpers";
  * PHASE 3 GATE — "A Playwright 'earn, then open a pack' test passes on the
  * beta URL."
  *
- * UNRUN. No Clerk accounts and no deployment exist yet. See e2e/README.md.
+ * Passing as of 2026-12-25, against a production build on localhost talking
+ * to the Neon database. See e2e/README.md for what it needs.
  *
  * The seeded starter pack costs 40 coins and ten minutes of focus earns 4, so
  * earning a starter pack honestly takes a hundred minutes. Rather than fake
