@@ -9,6 +9,7 @@ const PASSWORD_FIELD = /password/i;
 const CONTINUE = /continue/i;
 const BALANCE_LABEL = /^Balance$/;
 const COLLECT = /^Collect$/;
+const SKIP_THE_BREAK = /^Skip the break$/;
 
 export interface Account {
   readonly email: string;
@@ -82,6 +83,10 @@ export async function balanceOnStore(page: Page): Promise<number> {
  * It really does wait. `completeSession` compares against the timestamp the
  * database wrote at start and allows five seconds of skew, so there is no
  * shortcut from here — which is the behaviour under test.
+ *
+ * It returns only once the break view has appeared. Clicking Collect starts
+ * the server action; navigating away before it settles would race the write
+ * that the next assertion is about to read.
  */
 export async function finishSession(
   page: Page,
@@ -93,4 +98,10 @@ export async function finishSession(
   const collect = page.getByRole("button", { name: COLLECT });
   await expect(collect).toBeEnabled({ timeout: (minutes + 1) * 60 * 1000 });
   await collect.click();
+
+  // `beginBreak` runs on success and only on success, so this is the signal
+  // that the completion landed.
+  await expect(
+    page.getByRole("button", { name: SKIP_THE_BREAK })
+  ).toBeVisible();
 }

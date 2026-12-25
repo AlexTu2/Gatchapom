@@ -49,17 +49,25 @@ bun run test:e2e
 - **The seeded starter pack costs 40 coins and ten minutes earns 4.** Earning
   one honestly is a hundred minutes, so the spec creates a four-coin pack
   through `/admin/catalogue` first. That is why it needs an admin.
-- **The specs share state and must run in order.** `stickers.spec.ts` sends
-  the sticker `earn-and-open.spec.ts` drew. `workers: 1` and
-  `fullyParallel: false` are set for that reason, and because both drive the
-  same two accounts.
+- **The specs must run in order.** `stickers.spec.ts` needs the admin account
+  to own a sticker, which `earn-and-open.spec.ts` arranges. It does not care
+  which one — it reads the composer's picker and uses whatever is there — so
+  the two files share no names, only that precondition. `workers: 1` and
+  `fullyParallel: false` are set for that and because both drive the same two
+  accounts.
 - **Each run leaves rows behind** — a pack, a sticker, a session, a ledger
   entry, a message. Nothing is torn down: the ledger is append-only by GRANT,
   so a test cannot clean up after itself even if it wanted to. Pack and
   sticker codes carry a per-run suffix so repeat runs do not collide.
-- **The second half of the Phase 4 gate is weaker in the browser than it
-  sounds.** The composer only offers stickers you own, so "rejects an unowned
-  one" is, from a browser, the absence of a button. The actual refusal —
-  `message_sticker_is_owned_fk` — is proved in
+- **"Rejects an unowned one" is tested by replaying a request, not by
+  pressing a button.** The composer only offers stickers you own, so there is
+  no button for the member to press. The spec therefore captures the server
+  action request the admin sends, strips the admin's cookie, and replays it
+  from the member's context — same action, same sticker id, different session
+  — then asserts nothing was written. If Next.js changes how server actions
+  are addressed, that is the part that will need rewriting.
+
+  The refusal itself — `message_sticker_is_owned_fk` — is also proved in
   `packages/database/__tests__/chat.test.ts`, which inserts the row directly
-  as the app role with no application code in the way.
+  as the app role with no application code in the way. Keep both: the replay
+  shows the live app refuses it, the database test shows why.

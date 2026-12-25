@@ -7,64 +7,119 @@ import { admin, member, signIn } from "./helpers";
  *
  * UNRUN. No Clerk accounts and no deployment exist yet. See e2e/README.md.
  *
- * It depends on the Phase 3 spec having run first, because the sticker it
- * sends is one that spec drew. Run them in file order (`workers: 1` in the
- * config) or give the admin account a sticker some other way.
+ * It needs the admin account to own at least one sticker, which the Phase 3
+ * spec arranges. It does not depend on *which* sticker: it reads the picker
+ * and uses whatever is there, so the two files share no names.
  */
 
-const TEST_CARD = /Test card/;
-const SENT_TEST_CARD = /sent\s+Test card/;
 const OWNS_NOTHING = /You own no stickers yet/;
+const COUNT_SUFFIX = /\s*×\d+$/;
+
+/**
+ * The composer's sticker row, which is the `div` immediately after its form.
+ * Structural rather than by role, because every sticker is a plain button
+ * labelled with the sticker's own name and there is nothing else to key on.
+ */
+const STICKER_PICKER = "form + div > button";
 
 test("a sticker one person sends appears for the other", async ({
   browser,
 }) => {
-  const sender = await browser.newContext();
-  const watcher = await browser.newContext();
+  const senderContext = await browser.newContext();
+  const watcherContext = await browser.newContext();
 
   try {
-    const senderPage = await sender.newPage();
-    const watcherPage = await watcher.newPage();
+    const sender = await senderContext.newPage();
+    const watcher = await watcherContext.newPage();
 
-    await signIn(senderPage, admin());
-    await signIn(watcherPage, member());
+    await signIn(sender, admin());
+    await signIn(watcher, member());
 
-    await senderPage.goto("/rooms/commons");
-    await watcherPage.goto("/rooms/commons");
+    await sender.goto("/rooms/commons");
+    await watcher.goto("/rooms/commons");
 
-    const picker = senderPage.getByRole("button", { name: TEST_CARD });
-    await expect(picker).toBeVisible();
-    await picker.click();
+    const first = sender.locator(STICKER_PICKER).first();
+    await expect(first).toBeVisible();
+
+    // Strip the "×3" a duplicate adds, leaving the name the room will print.
+    const name = (await first.innerText()).replace(COUNT_SUFFIX, "").trim();
+
+    await first.click();
 
     // The room polls every four seconds, so this is the thing to be patient
     // about rather than the thing to assert instantly.
-    await expect(watcherPage.getByText(SENT_TEST_CARD)).toBeVisible({
+    await expect(watcher.getByText(`sent ${name}`)).toBeVisible({
       timeout: 30 * 1000,
     });
   } finally {
-    await sender.close();
-    await watcher.close();
+    await senderContext.close();
+    await watcherContext.close();
   }
 });
 
-test("the second person is not offered a sticker they do not own", async ({
-  page,
+test("a sticker the sender owns cannot be sent by someone who does not", async ({
+  browser,
 }) => {
-  await signIn(page, member());
-  await page.goto("/rooms/commons");
+  const senderContext = await browser.newContext();
+  const watcherContext = await browser.newContext();
 
-  // The composer offers only owned stickers, so for a member who owns none
-  // there is no button to press — which is what this asserts. It is the weaker
-  // half of the gate: it shows the UI does not offer the move, not that the
-  // server would refuse it.
-  //
-  // The refusal itself is proved where it lives, against the database:
-  // `message_sticker_is_owned_fk` is exercised in
-  // packages/database/__tests__/chat.test.ts, which bypasses `postMessage`
-  // entirely and inserts the row directly as the app role, so there is no
-  // application code in the way of the constraint. A browser cannot make that
-  // statement, because a browser cannot send a sticker id the page never gave
-  // it without going around the page.
-  await expect(page.getByText(OWNS_NOTHING)).toBeVisible();
-  await expect(page.getByRole("button", { name: TEST_CARD })).toHaveCount(0);
+  try {
+    const sender = await senderContext.newPage();
+    const watcher = await watcherContext.newPage();
+
+    await signIn(sender, admin());
+    await signIn(watcher, member());
+
+    await sender.goto("/rooms/commons");
+    await watcher.goto("/rooms/commons");
+
+    // The member owns nothing, so the composer offers them no sticker at all.
+    // That is the honest state of the UI, and it is also why the attempt has
+    // to be made around the UI rather than through it.
+    await expect(watcher.getByText(OWNS_NOTHING)).toBeVisible();
+    await expect(watcher.locator(STICKER_PICKER)).toHaveCount(0);
+
+    // So: watch the admin send one, take the server action request they sent,
+    // and replay it from the member's session. Same action, same sticker id,
+    // different cookies.
+    const [sent] = await Promise.all([
+      sender.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          Boolean(request.headers()["next-action"])
+      ),
+      sender.locator(STICKER_PICKER).first().click(),
+    ]);
+
+    const headers = { ...sent.headers() };
+    // The request context attaches the member's cookies; the admin's must go,
+    // or this replays as the admin and proves nothing.
+    for (const name of ["cookie", "content-length", "host", ":authority"]) {
+      delete headers[name];
+    }
+
+    const body = sent.postData();
+    expect(body).toBeTruthy();
+
+    const replay = await watcherContext.request.post(sent.url(), {
+      headers,
+      data: body ?? "",
+      failOnStatusCode: false,
+    });
+
+    // What must be true is that nothing was written. The action's own failure
+    // arm comes back inside an RSC payload, which is not worth parsing; the
+    // room is the evidence. `message_sticker_is_owned_fk` is what refuses it,
+    // and it refuses in the database, so no amount of retrying this helps.
+    const text = await replay.text();
+    expect(text).not.toContain('"ok":true');
+
+    await watcher.reload();
+    await expect(
+      watcher.locator("div", { hasText: "· you" }).filter({ hasText: "sent " })
+    ).toHaveCount(0);
+  } finally {
+    await senderContext.close();
+    await watcherContext.close();
+  }
 });

@@ -26,13 +26,19 @@ export function CatalogueForms({
   });
 
   const [sticker, setSticker] = useState({
-    packId: packs[0]?.id ?? "",
+    packId: "",
     code: "",
     name: "",
     rarity: "COMMON",
     weight: 10,
     imageKey: "",
   });
+
+  // Not `useState(packs[0]?.id)`: on a database with no packs that initialises
+  // to "" and stays there, and a select with one option never fires onChange —
+  // so the first pack anybody creates would show in the dropdown and submit an
+  // empty id. Falling back on every render follows the list instead.
+  const packId = sticker.packId || packs[0]?.id || "";
 
   function run(action: () => Promise<{ ok: boolean; message?: string }>) {
     start(async () => {
@@ -121,7 +127,7 @@ export function CatalogueForms({
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          run(() => createSticker(sticker));
+          run(() => createSticker({ ...sticker, packId }));
         }}
       >
         <p className="font-semibold">New sticker</p>
@@ -136,7 +142,7 @@ export function CatalogueForms({
               packId: event.target.value,
             }))
           }
-          value={sticker.packId}
+          value={packId}
         >
           {packs.map((option) => (
             <option key={option.id} value={option.id}>
