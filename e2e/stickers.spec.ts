@@ -24,6 +24,16 @@ const COUNT_SUFFIX = /\s*×\d+$/;
 const STICKER_PICKER = "form + div > button";
 
 /**
+ * How the two outcomes read inside the RSC payload the action replies with.
+ * `STICKER_NOT_OWNED` is `postMessage`'s own refusal; the composite foreign
+ * key onto `user_sticker` would refuse it a second time if that check were
+ * ever removed, which `packages/database/__tests__/chat.test.ts` is what
+ * proves.
+ */
+const OK = '"ok":true';
+const REFUSAL = "STICKER_NOT_OWNED";
+
+/**
  * The viewer's own sticker messages. "· you" is how the transcript marks them,
  * so this says "sent by whoever is looking" and means a different set in each
  * of the two browsers.
@@ -132,13 +142,20 @@ test("a sticker the sender owns cannot be sent by someone who does not", async (
     await sender.reload();
     const before = await sentByMe.count();
 
+    // `maxRedirects: 0` on both, because the request context follows redirects
+    // by default and a bounce to the sign-in page would arrive here as a 200
+    // from a page that never ran the action at all.
     const control = await senderContext.request.post(sent.url(), {
       data: body ?? "",
       failOnStatusCode: false,
       headers,
+      maxRedirects: 0,
     });
 
     expect(control.status()).toBe(200);
+    // Not only that it worked: this is also what proves the string the member
+    // is checked against below is the shape the payload really uses.
+    expect(await control.text()).toContain(OK);
     await sender.reload();
     await expect(sentByMe).toHaveCount(before + 1);
 
@@ -147,19 +164,19 @@ test("a sticker the sender owns cannot be sent by someone who does not", async (
       data: body ?? "",
       failOnStatusCode: false,
       headers,
+      maxRedirects: 0,
     });
 
-    // 200, because the action answers rather than throwing: every failure
-    // arm returns `{ ok: false }`. That is what separates a refusal from the
-    // request having gone nowhere, which the control above already ruled out.
     expect(replay.status()).toBe(200);
 
-    // What must be true is that nothing was written. The action's own failure
-    // arm comes back inside an RSC payload, which is not worth parsing; the
-    // room is the evidence. `message_sticker_is_owned_fk` is what refuses it,
-    // and it refuses in the database, so no amount of retrying this helps.
     const text = await replay.text();
-    expect(text).not.toContain('"ok":true');
+
+    // Named, not merely "not ok". The action answers an unauthenticated call
+    // with `UNAUTHENTICATED` and a 200 as well, so without this the test would
+    // pass just as happily if the member's cookies had never been attached —
+    // and would then be proving nothing about ownership.
+    expect(text).toContain(REFUSAL);
+    expect(text).not.toContain(OK);
 
     await watcher.reload();
     await expect(ownMessages(watcher)).toHaveCount(0);

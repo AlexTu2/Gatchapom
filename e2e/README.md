@@ -109,6 +109,13 @@ this instance; if it starts to, the fix is `clerkSetup()` in a global setup plus
   not collide. The bonus lands on every fourth completion and the account's
   count carries across runs, so the earning assertion accepts 4 or 54 and
   nothing else.
+- **The `commons` room will eventually need clearing.** `readRoom` returns the
+  newest `CHAT.pageSize` messages — 100 — and each run adds three. Once the
+  room is at the cap, a new message pushes an old one out of the transcript,
+  and the two "one more than before" assertions can stop seeing an increase
+  for reasons that have nothing to do with the code. Delete the room's rows
+  when that day comes; it is not something the specs can do for themselves,
+  since nothing grants them a way to.
 - **"Rejects an unowned one" is tested by replaying a request, not by
   pressing a button.** The composer only offers stickers you own, so there is
   no button for the member to press. The spec therefore captures the server
