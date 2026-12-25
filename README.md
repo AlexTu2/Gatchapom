@@ -334,16 +334,19 @@ no error.
 | v2 beta, the API | `gatchapom-api` | `https://gatchapom-api.vercel.app` |
 | **v1, still live** | `gatchapom-prod` | `gatchapom.com` |
 
-v1 is untouched. Promoting v2 to `gatchapom.com` means repointing
-`gatchapom-prod` the same way, and is a decision rather than a step.
+v1 is being retired. Its source is kept on the `v1` branch, and `main` becomes
+v2. The plan is to move `gatchapom.com` to the `gatchapom` project rather than
+to repoint `gatchapom-prod`, which stays as v1's archive. The domain has not
+moved yet: the beta runs on a Clerk development instance (see Deployment
+protection), and that cannot be opened to the public.
 
 `gatchapom-prod` builds from the repository root with the Vite preset, and v2
 has no Vite app there, so every push to `v2` failed its preview with
 `vite: command not found`. The root `vercel.json` turns Git deployments off for
-the `v2` branch. Only `gatchapom-prod` reads that file; the two beta projects
-read the one in their own root directory. It does not cover `main`: merging v2
-there will make `gatchapom-prod` attempt a production build, which fails and
-leaves the last v1 deployment serving `gatchapom.com`.
+any project that builds this tree from the repository root, which is only
+`gatchapom-prod`; the two v2 projects read the `vercel.json` in their own root
+directory. The `v1` branch has no such setting, so `gatchapom-prod` still
+builds it.
 
 Both beta projects are deployed from a workstation, not from a push:
 
