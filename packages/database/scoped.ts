@@ -1,6 +1,7 @@
 import "server-only";
 
-import type { PrismaClient } from "./generated/client";
+import type { Transaction } from "./identity";
+import { adoptIdentity } from "./identity";
 import { database } from "./index";
 
 /**
@@ -18,25 +19,15 @@ import { database } from "./index";
  * that follow are guaranteed the same connection.
  */
 
-/**
- * The client handed to code running inside `withUser`. Exported so domain logic
- * can be written against it without importing this module at runtime — a
- * type-only import is erased, which keeps `server-only` out of tests.
- */
-export type Transaction = Parameters<
-  Parameters<PrismaClient["$transaction"]>[0]
->[0];
+/** Re-exported so domain code can keep importing it from the module it uses. */
+export type { Transaction } from "./identity";
 
 export function withUser<T>(
   userId: string,
   query: (tx: Transaction) => Promise<T>
 ): Promise<T> {
-  if (!userId) {
-    throw new Error("withUser requires a user id; RLS would deny every row.");
-  }
-
   return database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, true)`;
+    await adoptIdentity(tx, userId);
     return query(tx);
   });
 }

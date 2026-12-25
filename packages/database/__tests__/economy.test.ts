@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  abandonFocusSession,
   completeFocusSession,
   drawSticker,
   ECONOMY,
@@ -142,9 +143,14 @@ const asRejected = (error: unknown): Attempt => ({
 });
 
 /**
- * Waits until Postgres reports `count` application backends blocked on a lock.
- * Polling the database beats sleeping a guessed number of milliseconds: it is
- * the database, not the test, that decides when the two requests are contending.
+ * Waits until Postgres reports `count` ungranted lock requests. Polling the
+ * database beats sleeping a guessed number of milliseconds: it is the database,
+ * not the test, that decides when the two requests are contending.
+ *
+ * pg_locks and not pg_stat_activity, which hides other sessions' wait_event
+ * from a role without pg_read_all_stats. The migrate role here is a superuser
+ * and Neon's is not, so reading the wait that way passed locally and timed out
+ * against a database owned by an ordinary role.
  */
 async function waitForBlockedBackends(
   count: number,
@@ -154,9 +160,7 @@ async function waitForBlockedBackends(
 
   while (Date.now() < deadline) {
     const { rows } = await admin.query<{ blocked: string }>(
-      `SELECT count(*)::text AS blocked
-       FROM pg_stat_activity
-       WHERE usename = 'gatchapom_app' AND wait_event_type = 'Lock'`
+      "SELECT count(*)::text AS blocked FROM pg_locks WHERE NOT granted"
     );
 
     if (Number(rows[0].blocked) >= count) {
@@ -245,6 +249,71 @@ describe("starting a session", () => {
     ).rejects.toThrow(ONE_SESSION_AT_A_TIME_ERROR);
 
     await admin.query(`DELETE FROM "focus_session" WHERE id = $1`, [first.id]);
+  });
+});
+
+describe("abandoning a session", () => {
+  it("ends the session, pays nothing, and frees the slot", async () => {
+    const session = await withUser(prisma, USER, (tx) =>
+      startFocusSession(tx, USER, 25)
+    );
+
+    const abandoned = await withUser(prisma, USER, (tx) =>
+      abandonFocusSession(tx, USER, session.id)
+    );
+    expect(abandoned.state).toBe("ABANDONED");
+    expect(await balance(USER)).toBe(0);
+
+    // No completion number, and the ended_at the database stamped is not
+    // before the start — the hardening migration grants UPDATE on exactly
+    // these three columns and nothing else, so this is the whole write.
+    const { rows } = await admin.query<{
+      completion_number: number | null;
+      ended_after_start: boolean;
+    }>(
+      `SELECT completion_number, ended_at >= started_at AS ended_after_start
+       FROM "focus_session" WHERE id = $1`,
+      [session.id]
+    );
+    expect(rows[0]).toEqual({
+      completion_number: null,
+      ended_after_start: true,
+    });
+
+    // The partial unique index only covers RUNNING rows, so a new session is
+    // allowed straight away.
+    const next = await withUser(prisma, USER, (tx) =>
+      startFocusSession(tx, USER, 25)
+    );
+    expect(next.state).toBe("RUNNING");
+
+    await admin.query(`DELETE FROM "focus_session" WHERE id = ANY($1)`, [
+      [session.id, next.id],
+    ]);
+  });
+
+  it("refuses to abandon a session twice, or someone else's", async () => {
+    const session = await withUser(prisma, USER, (tx) =>
+      startFocusSession(tx, USER, 25)
+    );
+    await withUser(prisma, USER, (tx) =>
+      abandonFocusSession(tx, USER, session.id)
+    );
+
+    await expect(
+      withUser(prisma, USER, (tx) => abandonFocusSession(tx, USER, session.id))
+    ).rejects.toThrow(HAS_ENDED_ERROR);
+
+    const theirs = await withUser(prisma, OTHER, (tx) =>
+      startFocusSession(tx, OTHER, 25)
+    );
+    await expect(
+      withUser(prisma, USER, (tx) => abandonFocusSession(tx, USER, theirs.id))
+    ).rejects.toThrow(NO_SUCH_SESSION_ERROR);
+
+    await admin.query(`DELETE FROM "focus_session" WHERE id = ANY($1)`, [
+      [session.id, theirs.id],
+    ]);
   });
 });
 

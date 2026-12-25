@@ -48,23 +48,54 @@ fails env validation where an absent key passes.
 
 A balance is never stored. It is `sum(delta)` over a user's `ledger_entry`
 rows, so "only server actions write, and every change is a ledger row" is a
-property of the schema rather than a habit. The ledger has no `UPDATE` or
-`DELETE` policy at all, and under row-level security an operation with no
-matching policy is refused — the database makes it append-only.
+property of the schema rather than a habit. The ledger is append-only for the
+application because only `SELECT` and `INSERT` are granted on it: an `UPDATE`
+fails with `permission denied for table ledger_entry`. It is worth naming the
+right lock, because an earlier version of this file named the wrong one — row
+level security alone would *not* do this. An `UPDATE` with no matching policy is
+a silent zero-row result, not a refusal; the privilege system is what refuses.
+`TRUNCATE` is not subject to row level security at all, so a future blanket
+`GRANT` would undo it.
 
 Every domain table carries RLS. The policies read the current identity from
 `app.user_id`, which `withUser()` in `packages/database/scoped.ts` sets per
 transaction with `set_config(..., true)`. Transaction-local is the point: a
 session-level setting would outlive the request and serve one user's rows to
 whoever got the pooled connection next. **A query that skips `withUser` sees
-nothing**, because an unset identity compares as NULL and denies.
+nothing**, because an unset identity reads as NULL and every comparison denies.
 
 The application connects as `gatchapom_app`, which owns no tables and has
 neither superuser nor `BYPASSRLS` — all three would skip policies. The
 migration creates it with no password, so no credential sits in migration
 history; whoever deploys runs `ALTER ROLE "gatchapom_app" LOGIN PASSWORD '...'`
-separately, which is why the migrate URL and the runtime URL are different
-users.
+separately.
+
+There is only one `DATABASE_URL`, because Prisma 7 reads the migration URL from
+`prisma.config.ts` and has no `--url` flag, so the privileged URL has to be the
+one with that name. Pointing the running application at it is therefore the
+easiest mistake to make, and it makes every policy here decoration with no error
+anywhere. Nothing in the schema can prevent that, so `withUser` checks
+`row_security_active` on each transaction and throws if the answer is false —
+which catches the owner, a superuser and a `BYPASSRLS` role alike, where
+comparing `current_user` to a name would miss the third.
+
+### What the database enforces, and what it does not
+
+Worth being exact about, because the two are easy to conflate:
+
+The **database** enforces who may see and write a row, that a user cannot
+promote themselves or be created as an admin, that the ledger is append-only,
+that a ledger row may only name a cause belonging to the same user, that a
+session's length, owner and clock cannot change once the row exists, that one
+session runs at a time, and that a session pays its reward and its bonus at most
+once each.
+
+The **server** — `packages/database/economy.ts`, and nothing else — decides the
+amounts, reads the clock, and draws the cards. A check constraint can say that
+an earning is positive; it cannot say it is the right number. So those three
+live in one module that takes no amount, no finish time and no drawn sticker
+from its caller, and the tests are what hold them. That is a smaller claim than
+"the schema enforces the economy", and it is the true one.
 
 ### Running it locally
 
@@ -78,7 +109,7 @@ docker run -d --rm --name gatchapom-test-pg \
 
 export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5435/gatchapom"
 bun run migrate:deploy   # builds the schema from empty
-bun run test:db          # proves isolation as gatchapom_app
+bun run test:db          # proves isolation and the economy as gatchapom_app
 
 docker rm -f gatchapom-test-pg
 ```
@@ -91,7 +122,7 @@ with P1001 against a Docker Desktop port mapping.
 ```bash
 bun run check   # biome / ultracite
 bun run build   # turbo build; its test task runs first
-bun run test:db # row-level security, needs a migrated Postgres
+bun run test:db # isolation and economy, needs a migrated Postgres on this machine
 ```
 
 CI runs `check` and `build` in one job, and the isolation test in a separate one

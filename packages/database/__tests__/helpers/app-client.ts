@@ -14,9 +14,19 @@ import { randomBytes } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { Client } from "pg";
 import { PrismaClient } from "../../generated/client";
-import type { Transaction } from "../../scoped";
+import { adoptIdentity, type Transaction } from "../../identity";
 
 const APP_ROLE = "gatchapom_app";
+
+/**
+ * Only a database on this machine. The suite rebuilds schema objects and ends
+ * by taking the application role's login away — `ALTER ROLE ... NOLOGIN
+ * PASSWORD NULL` — which against a staging or production URL locks the
+ * application out, and on Neon a role with a NULL password cannot have one
+ * reset from the console, CLI or API. A typo in DATABASE_URL should fail here
+ * rather than there.
+ */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export function adminUrl(): string {
   const url = process.env.DATABASE_URL;
@@ -24,6 +34,14 @@ export function adminUrl(): string {
   if (!url) {
     throw new Error(
       "DATABASE_URL must point at the migrated test database (the role that ran the migration)."
+    );
+  }
+
+  const { hostname } = new URL(url);
+
+  if (!LOCAL_HOSTS.has(hostname)) {
+    throw new Error(
+      `These tests only run against a throwaway database on this machine, and DATABASE_URL names ${hostname}. They end by revoking the application role's login, which would lock a real deployment out.`
     );
   }
 
@@ -63,9 +81,11 @@ export function appClient(password: string): PrismaClient {
 }
 
 /**
- * The test-side twin of `withUser`. Same contract: an interactive transaction
- * with the identity set transaction-locally, so the policies see it and it
- * cannot leak onto the next user of the connection.
+ * `withUser` with the client passed in rather than taken from the `server-only`
+ * module. The identity itself is adopted by the same `adoptIdentity` the
+ * application calls, not a copy of it — the earlier copy set the identity and
+ * omitted the check that row-level security is in force, which is exactly the
+ * drift a twin invites.
  */
 export function withUser<T>(
   prisma: PrismaClient,
@@ -73,7 +93,7 @@ export function withUser<T>(
   query: (tx: Transaction) => Promise<T>
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, true)`;
+    await adoptIdentity(tx, userId);
     return query(tx);
   });
 }
