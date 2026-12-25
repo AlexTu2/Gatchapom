@@ -22,6 +22,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@prisma/adapter-pg": "7.4.2",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "25.3.5",
     "@types/pg": "^8.15.6",

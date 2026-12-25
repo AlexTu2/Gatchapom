@@ -18,7 +18,14 @@ import { database } from "./index";
  * that follow are guaranteed the same connection.
  */
 
-type Transaction = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
+/**
+ * The client handed to code running inside `withUser`. Exported so domain logic
+ * can be written against it without importing this module at runtime — a
+ * type-only import is erased, which keeps `server-only` out of tests.
+ */
+export type Transaction = Parameters<
+  Parameters<PrismaClient["$transaction"]>[0]
+>[0];
 
 export function withUser<T>(
   userId: string,
