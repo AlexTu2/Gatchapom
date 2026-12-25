@@ -35,10 +35,30 @@ What the database held afterwards, which is the gate restated in rows:
 1. **A running app.** `E2E_BASE_URL` must point at one with a migrated, seeded
    database. There is deliberately no `webServer` in `playwright.config.ts`:
    the gate says "on the beta URL", so the server is somebody else's problem.
-   A local `bun run start` is enough to run them; `bun --bun next dev` is not,
-   because Turbopack's dev server fails to load the `node:crypto` chunk and
-   every page 500s.
-2. **Two Clerk accounts**, as `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` and
+   A local `bun run start` of `apps/app` is enough to run them. `next dev` is
+   not: every page 500s with
+
+   ```
+   ChunkLoadError: Failed to load chunk server/chunks/[externals]_node:buffer_….js
+   ```
+
+   That is not Turbopack failing to resolve a node builtin, which is what it
+   looks like. The chunk filename contains a colon, which Windows cannot put in
+   a filename, so the file on disk is a zero-byte `[externals]_node` and the
+   import finds nothing. It is a Windows-only output bug and it hits `apps/api`
+   under `bun run start` as well, which is why the API's `/health` cannot be
+   checked locally on this machine — only on Vercel.
+2. **Vercel's protection bypass, for runs against the beta.** The `gatchapom`
+   project is behind Vercel Authentication on every URL it has, so without a
+   bypass the browser is answered by `vercel.com/sso-api` and never reaches
+   Clerk; the sign-in then fails on a missing email field, which explains
+   nothing. Put the project's Protection Bypass for Automation secret in the
+   repo-root `.env.local` as `VERCEL_AUTOMATION_BYPASS_SECRET`.
+   `passDeploymentProtection` in `helpers.ts` spends it on one navigation per
+   context, which sets the `_vercel_jwt` cookie; it is deliberately not sent as
+   a header, because `extraHTTPHeaders` would hand it to Clerk too. Unset is
+   fine for a local run.
+3. **Two Clerk accounts**, as `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` and
    `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD`. Use `+clerk_test` addresses on a
    development instance — see the sign-in note below. The first must be an
    admin, which is a database edit; there is no route that grants it:
@@ -46,7 +66,7 @@ What the database held afterwards, which is the gate restated in rows:
    UPDATE "user" SET role = 'ADMIN' WHERE id = '<clerk user id>';
    ```
    The user has to sign in once before that row exists.
-3. **Browsers**: `bunx playwright install chromium`.
+4. **Browsers**: `bunx playwright install chromium`.
 
 The six variables are read from a gitignored `.env.local` at the repo root by
 `playwright.config.ts` itself, because `playwright test` runs under Node, which
@@ -105,7 +125,17 @@ this instance; if it starts to, the fix is `clerkSetup()` in a global setup plus
 - **Each run leaves rows behind** — a pack, a sticker, a session, two ledger
   entries, an opening, a message. Nothing is torn down: the ledger is
   append-only by GRANT, so a test cannot clean up after itself even if it
-  wanted to. Pack and sticker codes carry a per-run suffix so repeat runs do
+  wanted to. Clearing them by hand means **scoping every delete to the two test
+  accounts**, not `delete from ledger_entry`:
+
+  ```sql
+  delete from ledger_entry
+   where user_id in (select id from "user" where clerk_id in (:admin, :member));
+  ```
+
+  Unscoped deletes were safe while the database held nobody else. The moment a
+  real person signs up to the beta they are not, and the statement looks
+  identical. Pack and sticker codes carry a per-run suffix so repeat runs do
   not collide. The bonus lands on every fourth completion and the account's
   count carries across runs, so the earning assertion accepts 4 or 54 and
   nothing else.

@@ -39,6 +39,21 @@ const TEST_CODE = "424242";
  * the test ran out of time.
  */
 const CLERK_STEP_MS = 20_000;
+/**
+ * Vercel's protection-bypass query parameters, which also work as headers.
+ *
+ * The header form is not used. `extraHTTPHeaders` would put the secret on
+ * every request the context makes, Clerk's hosted form included, and that
+ * secret belongs to Alex's Vercel project and to nobody else. One navigation
+ * with it in the query string sets a `_vercel_jwt` cookie scoped to the
+ * deployment, and everything after that is carried by the cookie — including
+ * `context.request`, which shares the jar.
+ *
+ * The secret does land in the Playwright trace for that one request. Traces
+ * are gitignored; so is the `.env.local` the secret comes from.
+ */
+const BYPASS_PARAMS =
+  "x-vercel-set-bypass-cookie=true&x-vercel-protection-bypass";
 const BALANCE_LABEL = /^Balance$/;
 const COLLECT = /^Collect$/;
 const SKIP_THE_BREAK = /^Skip the break$/;
@@ -142,6 +157,25 @@ async function passDeviceCheck(
 }
 
 /**
+ * Clears Vercel Authentication, when the run is pointed at a protected
+ * deployment and a bypass secret is available.
+ *
+ * The `gatchapom` project is protected on every URL it has, so without this an
+ * unauthenticated browser is answered by vercel.com/sso-api and never reaches
+ * Clerk — the sign-in fails on a missing email field, which says nothing about
+ * why. Unset secret means a local run, where there is nothing to clear.
+ */
+async function passDeploymentProtection(page: Page): Promise<void> {
+  const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+
+  if (!secret) {
+    return;
+  }
+
+  await page.goto(`/?${BYPASS_PARAMS}=${encodeURIComponent(secret)}`);
+}
+
+/**
  * Signs in through Clerk's own hosted form.
  *
  * Clerk's bot protection can refuse an automated sign-in unless the run is
@@ -150,6 +184,8 @@ async function passDeviceCheck(
  * setup plus `setupClerkTestingToken({ page })` before each `goto`.
  */
 export async function signIn(page: Page, account: Account): Promise<void> {
+  await passDeploymentProtection(page);
+
   await page.goto("/sign-in");
 
   await page.getByLabel(EMAIL_FIELD).fill(account.email);

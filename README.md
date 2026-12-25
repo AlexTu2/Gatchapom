@@ -306,17 +306,25 @@ no error.
    is left on the defaults — Vercel reads the monorepo's `turbo.json` and
    installs from the root by itself.
 
-6. **Smoke test.**
+6. **A `.vercelignore`.** There is one in the repository root and it is not
+   optional. `vercel deploy` ignores `.gitignore` entirely; see below for what
+   that uploaded before the file existed.
+
+7. **Smoke test.**
 
    ```bash
    node scripts/smoke.mjs https://<app host> https://<api host>
    ```
 
-   Three checks, no account and no secret needed: the app answers, an anonymous
-   visitor to `/focus` is sent to sign in rather than to a 500, and row-level
-   security is in force for the connection production is using. A 500 on the
-   second usually means the Clerk keys are missing rather than that anything is
-   broken.
+   Three checks, no account needed: the app answers, an anonymous visitor to
+   `/focus` is sent to sign in rather than to a 500, and row-level security is
+   in force for the connection production is using. A 500 on the second usually
+   means the Clerk keys are missing rather than that anything is broken.
+
+   Against a deployment behind Vercel Authentication, add
+   `VERCEL_AUTOMATION_BYPASS_SECRET` — otherwise Vercel's login answers every
+   request and the first two checks mean nothing. The script says so rather
+   than guessing.
 
 ### Where it is deployed now
 
@@ -339,12 +347,61 @@ VERCEL_ORG_ID=<team> VERCEL_PROJECT_ID=<project> vercel deploy --prod --yes
 needs a GitHub login connection this account does not have, and `gatchapom`
 still has `main` as its production branch — so a push to `v2` builds a preview
 and nothing else. Connecting the API's repository and setting that branch to
-`v2` in the dashboard would make both automatic; neither is done.
+`v2` in the dashboard would make both automatic; neither is done. Until then
+the deployed source is a working tree, not a commit: the commit a deployment
+reports is only what HEAD happened to be when the upload started.
 
-Vercel Authentication is on for both, scoped to production deployment URLs and
-all previews. The `*.vercel.app` project aliases above are reachable without
-it, which is what lets the smoke test and the browser gates run; the immutable
-per-deployment URLs are not.
+### What the CLI uploads, and why there is a .vercelignore
+
+`vercel deploy` does not read `.gitignore`. It uploads the working tree minus
+its own built-in list — `.git`, `node_modules`, `.next`, `.vercel`,
+`.env.local`, `.env.*.local` — plus whatever `.vercelignore` names. Before that
+file existed, every deployment made from this machine carried, as deployment
+source:
+
+| Uploaded | What it is |
+|---|---|
+| `export/users/users.json` | 50 v1 users' email addresses and argon2 password hashes |
+| `export/storage/**` | v1's sticker art, profile pictures and audio |
+| `packages/database/.env` | the Neon `gatchapom_owner` URL, password and all |
+
+`gatchapom_owner` is the one role on that project with `BYPASSRLS`, so that
+last file is a key past every policy in the schema. `/export` leads
+`.gitignore` with "NEVER commit" on it and is in `.git/info/exclude` too; none
+of that reaches the CLI, which is not git. The root `.vercelignore` now repeats
+every secret-bearing path and allows the `.env.example` files back in, and the
+deployments made after it carry none of the above — checked with
+`list_deployment_files`, not assumed. The deployments made before it still
+exist, and the password in that file has not been changed.
+
+### Deployment protection
+
+Vercel Authentication is on for `gatchapom`, on **every** URL it has. It was
+briefly scoped to "production deployment URLs and all previews", which sounds
+like the whole beta and is not: that setting leaves the project's own
+`gatchapom.vercel.app` alias open, so the beta was reachable by anyone.
+
+That mattered more than a public beta usually does. The instance is a Clerk
+*development* instance with email-code sign-in enabled as a first factor, and
+on a development instance Clerk accepts the fixed code `424242` for any
+`+clerk_test` address without sending mail. The e2e admin account is
+`e2e-admin+clerk_test@example.com`. Anyone who guessed that address could have
+signed in as an administrator with a code that is written in this repository —
+no password involved.
+
+Automation gets through with the project's Protection Bypass for Automation
+secret, kept in the repo-root `.env.local` as
+`VERCEL_AUTOMATION_BYPASS_SECRET`:
+
+```bash
+node --env-file=.env.local scripts/smoke.mjs \
+  https://gatchapom.vercel.app https://gatchapom-api.vercel.app
+```
+
+Without it, `scripts/smoke.mjs` says so rather than reporting a broken app.
+`gatchapom-api` is not protected: its only unauthenticated surface is
+`/health`, which answers `OK` or a status and nothing else, and protecting it
+would wall off that check for no gain.
 
 ## Parity with v1
 
