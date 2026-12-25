@@ -43,6 +43,7 @@ let prisma: PrismaClient;
 
 const USER = `user_econ_${randomUUID()}`;
 const OTHER = `user_other_${randomUUID()}`;
+const RACER = `user_race_${randomUUID()}`;
 let packId: string;
 let stickerIds: string[];
 
@@ -83,8 +84,9 @@ beforeAll(async () => {
   prisma = appClient(password);
 
   await admin.query(
-    `INSERT INTO "user" (id, role, updated_at) VALUES ($1, 'MEMBER', now()), ($2, 'MEMBER', now())`,
-    [USER, OTHER]
+    `INSERT INTO "user" (id, role, updated_at)
+     VALUES ($1, 'MEMBER', now()), ($2, 'MEMBER', now()), ($3, 'MEMBER', now())`,
+    [USER, OTHER, RACER]
   );
 
   packId = randomUUID();
@@ -119,13 +121,51 @@ afterAll(async () => {
     // cascade. Stickers cannot be removed while a drawn card still references
     // one — that foreign key is ON DELETE RESTRICT so a past opening stays
     // auditable — so the catalogue has to come second.
-    await admin.query(`DELETE FROM "user" WHERE id = ANY($1)`, [[USER, OTHER]]);
+    await admin.query(`DELETE FROM "user" WHERE id = ANY($1)`, [
+      [USER, OTHER, RACER],
+    ]);
     await admin.query(`DELETE FROM "sticker" WHERE pack_id = $1`, [packId]);
     await admin.query(`DELETE FROM "pack" WHERE id = $1`, [packId]);
     await revokeAppLogin(admin);
     await admin.end();
   }
 });
+
+type Attempt =
+  | { status: "fulfilled"; error?: undefined }
+  | { status: "rejected"; error: unknown };
+
+const asFulfilled = (): Attempt => ({ status: "fulfilled" });
+const asRejected = (error: unknown): Attempt => ({
+  status: "rejected",
+  error,
+});
+
+/**
+ * Waits until Postgres reports `count` application backends blocked on a lock.
+ * Polling the database beats sleeping a guessed number of milliseconds: it is
+ * the database, not the test, that decides when the two requests are contending.
+ */
+async function waitForBlockedBackends(
+  count: number,
+  timeoutMs: number
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const { rows } = await admin.query<{ blocked: string }>(
+      `SELECT count(*)::text AS blocked
+       FROM pg_stat_activity
+       WHERE usename = 'gatchapom_app' AND wait_event_type = 'Lock'`
+    );
+
+    if (Number(rows[0].blocked) >= count) {
+      return;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
 
 describe("payout arithmetic", () => {
   it("pays by the minute rather than a flat rate", () => {
@@ -369,5 +409,59 @@ describe("opening packs", () => {
     ).rejects.toThrow(NO_FUNDS_ERROR);
 
     expect(await balance(OTHER)).toBe(500);
+  });
+
+  it("spends the same coins only once when two requests arrive together", async () => {
+    // This is the property `lockUser` exists for, and the only one that needs
+    // real concurrency to show. v1 read the balance from React state and wrote
+    // back `balance - cost`, so two tabs pressing Open at the same moment both
+    // saw the old number.
+    //
+    // Racing two requests and hoping they collide is not a test: a pool that
+    // has to open its second connection lets the first finish first, and the
+    // suite then passes with no lock at all. So the collision is arranged. A
+    // privileged connection holds the user row locked, both requests are fired
+    // and the barrier is released only once the database itself reports two
+    // backends waiting on a lock — which is the proof they are contending.
+    // Exactly one pack's worth of coins, so a double spend has to overdraw.
+    await credit(RACER, 100);
+
+    const barrier = new Client({ connectionString: adminUrl() });
+    await barrier.connect();
+    await barrier.query("BEGIN");
+    await barrier.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE', [
+      RACER,
+    ]);
+
+    const attempts = [
+      withUser(prisma, RACER, (tx) => openPacks(tx, RACER, packId, 1)),
+      withUser(prisma, RACER, (tx) => openPacks(tx, RACER, packId, 1)),
+    ].map((attempt) => attempt.then(asFulfilled, asRejected));
+
+    // Released on the database's own report, with a ceiling so a build without
+    // the lock — where nothing ever waits — still finishes and fails loudly.
+    await waitForBlockedBackends(2, 5000);
+    await barrier.query("COMMIT");
+    await barrier.end();
+
+    const [first, second] = await Promise.all(attempts);
+
+    expect([first.status, second.status].sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+
+    const refused = first.status === "rejected" ? first : second;
+    expect(refused.error).toBeInstanceOf(EconomyError);
+    expect((refused.error as EconomyError).code).toBe("INSUFFICIENT_FUNDS");
+
+    // Never negative: the refused request bought nothing.
+    expect(await balance(RACER)).toBe(0);
+
+    const { rows } = await admin.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM "pack_opening" WHERE user_id = $1',
+      [RACER]
+    );
+    expect(rows[0].count).toBe("1");
   });
 });
