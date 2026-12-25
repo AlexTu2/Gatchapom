@@ -31,7 +31,19 @@ export const GET = async (): Promise<Response> => {
     }
 
     return new Response("OK", { status: 200 });
-  } catch {
+  } catch (error) {
+    // The response stays deliberately uninformative; the log does not. A bare
+    // `catch` here meant the first real failure of this route reported only
+    // two words, and finding out what they stood for took longer than writing
+    // this line would have.
+    //
+    // `console` rather than `@repo/observability/log`, which in production is
+    // Logtail and writes nothing anywhere without a BetterStack token — which
+    // is exactly the situation a first deployment is in. Vercel captures
+    // stdout and stderr with no configuration at all.
+    // biome-ignore lint/suspicious/noConsole: see above
+    console.error("health check could not reach the database", error);
+
     return new Response("DATABASE UNREACHABLE", { status: 503 });
   }
 };
