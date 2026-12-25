@@ -163,17 +163,29 @@ export function FocusTimer({
       onDone?: () => void
     ) => {
       start(async () => {
-        const result = await action();
+        // A refused action answers with `ok: false`; a dropped request still
+        // rejects, and an uncaught rejection inside a transition replaces the
+        // timer with an error boundary. Refreshing on the way out matters
+        // here more than elsewhere: if the request did reach the server, the
+        // session's real state is whatever the server wrote, not what this
+        // component last drew.
+        try {
+          const result = await action();
 
-        if (result.ok) {
-          onDone?.();
-          // The actions revalidate "/", which is not this page. Without this a
-          // started session does not appear until something else navigates.
+          if (result.ok) {
+            onDone?.();
+            // The actions revalidate "/", which is not this page. Without this
+            // a started session does not appear until something else
+            // navigates.
+            router.refresh();
+            return;
+          }
+
+          toast.error(result.message ?? "That did not work.");
+        } catch {
+          toast.error("That did not reach the server. Reloading the timer.");
           router.refresh();
-          return;
         }
-
-        toast.error(result.message ?? "That did not work.");
       });
     },
     [router]

@@ -96,6 +96,18 @@ so a deployment without one has nothing to push over; an open room polls every
 four seconds instead. That is enough for two browsers to see each other, and it
 is not realtime.
 
+What it polls is a server action that reads `message` and nothing else. It used
+to be `router.refresh()`, which re-ran the whole route on every tick of every
+open tab: an Arcjet decision, Clerk's `currentUser()`, the admin check, the
+layout's `user.upsert` — a write — and then both of the page's own queries.
+Four transactions and an auth round trip, about nine hundred times an hour per
+tab, to learn whether anybody had said anything.
+
+Clock times in the UI are rendered by `LocalTime`, which draws UTC on the
+server and swaps to the reader's own zone once mounted. Server components
+formatted these with `toLocaleTimeString("en-GB")`, which takes the *server's*
+zone — UTC on Vercel — so every reader was shown UTC and told it was local.
+
 ### What the database enforces, and what it does not
 
 Worth being exact about, because the two are easy to conflate:

@@ -1,5 +1,5 @@
 import { auth } from "@repo/auth/server";
-import { balanceOf, withUser } from "@repo/database/scoped";
+import { balanceWithin, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
 import { requireUser } from "@/app/lib/current-user";
 import { Header } from "../components/header";
@@ -25,26 +25,27 @@ const Store = async () => {
     return redirectToSignIn();
   }
 
-  const [packs, balance] = await Promise.all([
-    withUser(userId, (tx) =>
-      tx.pack.findMany({
-        where: { active: true },
-        orderBy: { priceCoins: "asc" },
-        select: {
-          id: true,
-          name: true,
-          priceCoins: true,
-          cardCount: true,
-          stickers: {
-            where: { active: true },
-            orderBy: { weight: "desc" },
-            select: { id: true, name: true, rarity: true, weight: true },
-          },
+  // One transaction, not two. A balance read in a separate transaction from
+  // the catalogue can be a purchase older or newer than the prices shown
+  // beside it, and the buttons are enabled from that number.
+  const { balance, packs } = await withUser(userId, async (tx) => ({
+    balance: await balanceWithin(tx, userId),
+    packs: await tx.pack.findMany({
+      orderBy: { priceCoins: "asc" },
+      select: {
+        cardCount: true,
+        id: true,
+        name: true,
+        priceCoins: true,
+        stickers: {
+          orderBy: { weight: "desc" },
+          select: { id: true, name: true, rarity: true, weight: true },
+          where: { active: true },
         },
-      })
-    ),
-    balanceOf(userId),
-  ]);
+      },
+      where: { active: true },
+    }),
+  }));
 
   return (
     <>

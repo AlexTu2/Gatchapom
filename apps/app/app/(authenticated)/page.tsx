@@ -1,5 +1,5 @@
 import { auth } from "@repo/auth/server";
-import { balanceOf, withUser } from "@repo/database/scoped";
+import { balanceWithin, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { env } from "@/env";
 import { AvatarStack } from "./components/avatar-stack";
 import { Cursors } from "./components/cursors";
 import { Header } from "./components/header";
+import { LocalTime } from "./components/local-time";
 
 const title = "Gatchapom";
 const description = "A focus timer that pays for sticker packs.";
@@ -34,28 +35,29 @@ const App = async () => {
     return redirectToSignIn();
   }
 
-  const balance = await balanceOf(userId);
-
-  const [collection, completed, running] = await Promise.all([
-    withUser(userId, (tx) =>
-      tx.userSticker.aggregate({
-        _sum: { count: true },
+  // One transaction for the whole tile row. This was four — `balanceOf` plus
+  // three `withUser` calls — which meant four connections, four
+  // `set_config('app.user_id', ...)` round trips and four snapshots for one
+  // page, and a balance that could be read a moment before or after the
+  // session it is shown beside.
+  const { balance, collection, completed, running } = await withUser(
+    userId,
+    async (tx) => ({
+      balance: await balanceWithin(tx, userId),
+      collection: await tx.userSticker.aggregate({
         _count: { stickerId: true },
-      })
-    ),
-    withUser(userId, (tx) =>
-      tx.user.findUniqueOrThrow({
-        where: { id: userId },
+        _sum: { count: true },
+      }),
+      completed: await tx.user.findUniqueOrThrow({
         select: { completedSessions: true },
-      })
-    ),
-    withUser(userId, (tx) =>
-      tx.focusSession.findFirst({
-        where: { state: "RUNNING" },
+        where: { id: userId },
+      }),
+      running: await tx.focusSession.findFirst({
         select: { earnsAt: true },
-      })
-    ),
-  ]);
+        where: { state: "RUNNING" },
+      }),
+    })
+  );
 
   const distinctStickers = collection._count.stickerId;
   const totalStickers = collection._sum.count ?? 0;
@@ -103,12 +105,8 @@ const App = async () => {
             <>
               <p className="font-medium">A session is running.</p>
               <p className="text-muted-foreground text-sm">
-                It earns from{" "}
-                {running.earnsAt.toLocaleTimeString("en-GB", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-                , by the server&apos;s clock and no other.
+                It earns from <LocalTime at={running.earnsAt} />, by the
+                server&apos;s clock and no other.
               </p>
             </>
           ) : (

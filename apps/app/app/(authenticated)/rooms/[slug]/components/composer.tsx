@@ -2,8 +2,7 @@
 
 import { Button } from "@repo/design-system/components/ui/button";
 import { Input } from "@repo/design-system/components/ui/input";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { sendMessage } from "@/app/actions/chat";
 
@@ -11,6 +10,9 @@ import { sendMessage } from "@/app/actions/chat";
  * The sticker picker offers only what the sender owns, because that is all the
  * server will accept. Offering the whole catalogue and failing on submit would
  * be v1's arrangement with better manners.
+ *
+ * The transcript, and the poll that keeps it current, live in the parent. This
+ * reports a successful send upwards rather than refreshing the route.
  */
 
 interface OwnedSticker {
@@ -19,44 +21,36 @@ interface OwnedSticker {
   name: string;
 }
 
-/**
- * How often an open room asks for new messages.
- *
- * This is polling, and it is the honest version of what is here: next-forge
- * ships Liveblocks and the key for it is optional, so a deployment without one
- * has no push channel at all. A refresh every few seconds is enough for two
- * browsers to see each other, and the comment is here so nobody mistakes it for
- * realtime.
- */
-const REFRESH_MS = 4000;
-
 export function Composer({
-  roomSlug,
+  onSent,
   owned,
+  roomSlug,
 }: {
-  roomSlug: string;
+  onSent: () => void;
   owned: OwnedSticker[];
+  roomSlug: string;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [body, setBody] = useState("");
 
-  useEffect(() => {
-    const poll = setInterval(() => router.refresh(), REFRESH_MS);
-    return () => clearInterval(poll);
-  }, [router]);
-
   function send(input: { body?: string; stickerId?: string }) {
     start(async () => {
-      const result = await sendMessage(roomSlug, input);
+      // The action answers chat rules with `ok: false`, but a dropped request
+      // still rejects, and an uncaught rejection inside a transition is an
+      // error boundary rather than a message.
+      try {
+        const result = await sendMessage(roomSlug, input);
 
-      if (result.ok) {
-        setBody("");
-        router.refresh();
-        return;
+        if (result.ok) {
+          setBody("");
+          onSent();
+          return;
+        }
+
+        toast.error(result.message);
+      } catch {
+        toast.error("That did not reach the server. Try again.");
       }
-
-      toast.error(result.message);
     });
   }
 

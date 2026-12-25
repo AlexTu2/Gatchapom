@@ -75,18 +75,27 @@ export function PackBuyer({
 
   function buy(count: number) {
     start(async () => {
-      const result = await buyPacks(packId, count);
+      // The action answers a refused purchase with `ok: false`, but a dropped
+      // request still rejects, and an uncaught rejection inside a transition
+      // reaches the error boundary instead of the person pressing the button.
+      try {
+        const result = await buyPacks(packId, count);
 
-      if (result.ok) {
-        setRevealed(0);
-        setOpened(result.data);
-        // The action revalidates "/", not this page, so the balance above the
-        // buttons would otherwise stay at its old value.
-        router.refresh();
-        return;
+        if (result.ok) {
+          setRevealed(0);
+          setOpened(result.data);
+          // The action revalidates "/", not this page, so the balance above
+          // the buttons would otherwise stay at its old value.
+          router.refresh();
+          return;
+        }
+
+        toast.error(result.message);
+      } catch {
+        toast.error(
+          "That did not reach the server. Nothing was spent — check your balance before trying again."
+        );
       }
-
-      toast.error(result.message);
     });
   }
 

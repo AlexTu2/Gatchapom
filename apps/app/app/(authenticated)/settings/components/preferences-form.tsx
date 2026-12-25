@@ -26,17 +26,28 @@ const FIELDS: { key: keyof Preferences; label: string; hint: string }[] = [
 export function PreferencesForm({ initial }: { initial: Preferences }) {
   const [pending, start] = useTransition();
   const [values, setValues] = useState(initial);
+  // Which input the server named, so the complaint appears beside the number
+  // it is about. The action has always returned `field` on a range failure and
+  // this form used to drop it on the floor, showing a toast that said
+  // "longBreakMinutes must be…" about an input three rows up.
+  const [badField, setBadField] = useState<keyof Preferences | null>(null);
 
   function save() {
     start(async () => {
-      const result = await savePreferences(values);
+      try {
+        const result = await savePreferences(values);
 
-      if (result.ok) {
-        toast.success("Saved.");
-        return;
+        if (result.ok) {
+          setBadField(null);
+          toast.success("Saved.");
+          return;
+        }
+
+        setBadField((result.field as keyof Preferences | undefined) ?? null);
+        toast.error(result.message);
+      } catch {
+        toast.error("That did not reach the server. Try again.");
       }
-
-      toast.error(result.message);
     });
   }
 
@@ -56,19 +67,27 @@ export function PreferencesForm({ initial }: { initial: Preferences }) {
             <div className="flex flex-col gap-2" key={field.key}>
               <Label htmlFor={field.key}>{field.label}</Label>
               <Input
+                aria-invalid={badField === field.key}
                 id={field.key}
                 max={range.max}
                 min={range.min}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setBadField(null);
                   setValues((previous) => ({
                     ...previous,
                     [field.key]: Number(event.target.value),
-                  }))
-                }
+                  }));
+                }}
                 type="number"
                 value={values[field.key]}
               />
-              <p className="text-muted-foreground text-xs">
+              <p
+                className={
+                  badField === field.key
+                    ? "text-destructive text-xs"
+                    : "text-muted-foreground text-xs"
+                }
+              >
                 {range.min}–{range.max} · {field.hint}
               </p>
             </div>

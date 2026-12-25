@@ -45,8 +45,12 @@ let prisma: PrismaClient;
 const USER = `user_econ_${randomUUID()}`;
 const OTHER = `user_other_${randomUUID()}`;
 const RACER = `user_race_${randomUUID()}`;
+const BULK = `user_bulk_${randomUUID()}`;
 let packId: string;
 let stickerIds: string[];
+/** A pack of four, so a single opening can draw the same sticker twice. */
+let multiPackId: string;
+let multiStickerIds: string[];
 
 /** Seeds a balance the only legitimate way: as an administrative adjustment. */
 async function credit(userId: string, amount: number): Promise<void> {
@@ -86,8 +90,9 @@ beforeAll(async () => {
 
   await admin.query(
     `INSERT INTO "user" (id, role, updated_at)
-     VALUES ($1, 'MEMBER', now()), ($2, 'MEMBER', now()), ($3, 'MEMBER', now())`,
-    [USER, OTHER, RACER]
+     VALUES ($1, 'MEMBER', now()), ($2, 'MEMBER', now()),
+            ($3, 'MEMBER', now()), ($4, 'MEMBER', now())`,
+    [USER, OTHER, RACER, BULK]
   );
 
   packId = randomUUID();
@@ -112,6 +117,32 @@ beforeAll(async () => {
       ]
     );
   }
+
+  // A second pack, four cards to an opening and two stickers in it, so one
+  // purchase can draw the same sticker more than once. The starter pack has
+  // card_count 1, which never exercises the per-card position range or the
+  // batching of repeats into a single upsert.
+  multiPackId = randomUUID();
+  await admin.query(
+    `INSERT INTO "pack" (id, code, name, price_coins, card_count, updated_at)
+     VALUES ($1, $2, 'Four at a time', 40, 4, now())`,
+    [multiPackId, `four_${multiPackId.slice(0, 8)}`]
+  );
+
+  multiStickerIds = [randomUUID(), randomUUID()];
+  for (const [index, id] of multiStickerIds.entries()) {
+    await admin.query(
+      `INSERT INTO "sticker" (id, pack_id, code, name, rarity, weight, image_key, updated_at)
+       VALUES ($1, $2, $3, $4, 'COMMON', 1, $5, now())`,
+      [
+        id,
+        multiPackId,
+        `four_sticker_${id.slice(0, 8)}`,
+        `Four ${index + 1}`,
+        `stickers/${id}.png`,
+      ]
+    );
+  }
 });
 
 afterAll(async () => {
@@ -123,10 +154,14 @@ afterAll(async () => {
     // one — that foreign key is ON DELETE RESTRICT so a past opening stays
     // auditable — so the catalogue has to come second.
     await admin.query(`DELETE FROM "user" WHERE id = ANY($1)`, [
-      [USER, OTHER, RACER],
+      [USER, OTHER, RACER, BULK],
     ]);
-    await admin.query(`DELETE FROM "sticker" WHERE pack_id = $1`, [packId]);
-    await admin.query(`DELETE FROM "pack" WHERE id = $1`, [packId]);
+    await admin.query(`DELETE FROM "sticker" WHERE pack_id = ANY($1)`, [
+      [packId, multiPackId],
+    ]);
+    await admin.query(`DELETE FROM "pack" WHERE id = ANY($1)`, [
+      [packId, multiPackId],
+    ]);
     await revokeAppLogin(admin);
     await admin.end();
   }
@@ -468,6 +503,99 @@ describe("opening packs", () => {
       [USER]
     );
     expect(cards[0].count).toBe("3");
+  });
+
+  it("folds repeats of one sticker into a single row, not one per card", async () => {
+    await credit(BULK, 80); // two packs of four at forty each
+
+    // Every roll lands on the first sticker, so eight cards are eight copies
+    // of one sticker. The upsert loop runs once per *distinct* sticker, and
+    // the increment it passes is the number of cards — which is the part no
+    // test reached while every pack held one card.
+    const result = await withUser(prisma, BULK, (tx) =>
+      openPacks(tx, BULK, multiPackId, 2, () => 0)
+    );
+
+    expect(result.spent).toBe(80);
+    expect(result.balance).toBe(0);
+    expect(result.drawn).toHaveLength(8);
+    expect(
+      result.openings.every((opening) => opening.stickerIds.length === 4)
+    ).toBe(true);
+
+    // Which sticker a roll of 0 lands on depends on the order Postgres
+    // returns the pack's stickers in, which nothing here pins — so this
+    // asserts the shape, which is the claim: one row carrying all eight,
+    // rather than eight rows or a row of one.
+    const { rows: owned } = await admin.query<{
+      count: number;
+      sticker_id: string;
+    }>(`SELECT sticker_id, count FROM "user_sticker" WHERE user_id = $1`, [
+      BULK,
+    ]);
+    expect(owned).toHaveLength(1);
+    expect(owned[0].count).toBe(8);
+    expect(multiStickerIds).toContain(owned[0].sticker_id);
+
+    // user_sticker_insert_own caps `count` at the number of cards actually
+    // drawn, so a row of 8 is only legal because 8 cards were recorded.
+    const { rows: cards } = await admin.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM "pack_opening_card" WHERE user_id = $1`,
+      [BULK]
+    );
+    expect(cards[0].count).toBe("8");
+
+    // Positions 0..3 in each opening, which pack_opening_card_insert_own
+    // requires against the pack's own card_count.
+    const { rows: positions } = await admin.query<{
+      positions: string;
+      opening_id: string;
+    }>(
+      `SELECT opening_id, string_agg(position::text, ',' ORDER BY position) AS positions
+       FROM "pack_opening_card" WHERE user_id = $1 GROUP BY opening_id`,
+      [BULK]
+    );
+    expect(positions).toHaveLength(2);
+    expect(positions.every((row) => row.positions === "0,1,2,3")).toBe(true);
+  });
+
+  it("counts each distinct sticker separately when a draw mixes them", async () => {
+    await credit(BULK, 40);
+
+    // Alternating rolls over two equally weighted stickers: positions 0 and 2
+    // take the first, 1 and 3 the second. Two rows, two apiece, from one
+    // opening — the case a Map keyed by sticker exists for.
+    let roll = 0;
+    const result = await withUser(prisma, BULK, (tx) =>
+      openPacks(tx, BULK, multiPackId, 1, (maxExclusive) => {
+        const value = roll % maxExclusive;
+        roll += 1;
+        return value;
+      })
+    );
+
+    expect(result.drawn).toHaveLength(4);
+
+    const { rows: owned } = await admin.query<{
+      count: number;
+      sticker_id: string;
+    }>(`SELECT sticker_id, count FROM "user_sticker" WHERE user_id = $1`, [
+      BULK,
+    ]);
+
+    // Two rows now, not one: whichever sticker took the eight of the previous
+    // test has ten, the other has the two it drew here. Twelve cards, twelve
+    // copies, two rows.
+    expect(owned).toHaveLength(2);
+    expect(owned.map((row) => row.count).sort((a, b) => a - b)).toEqual([
+      2, 10,
+    ]);
+
+    const { rows: cards } = await admin.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM "pack_opening_card" WHERE user_id = $1`,
+      [BULK]
+    );
+    expect(cards[0].count).toBe("12");
   });
 
   it("cannot be opened on someone else's balance", async () => {

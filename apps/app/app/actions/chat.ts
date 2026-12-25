@@ -1,7 +1,12 @@
 "use server";
 
 import { auth } from "@repo/auth/server";
-import { ChatError, deleteMessage, postMessage } from "@repo/database/chat";
+import {
+  ChatError,
+  deleteMessage,
+  postMessage,
+  readRoom,
+} from "@repo/database/chat";
 import { withUser } from "@repo/database/scoped";
 import { log } from "@repo/observability/log";
 import { revalidatePath } from "next/cache";
@@ -85,4 +90,25 @@ export async function removeMessage(roomSlug: string, messageId: string) {
 
   revalidatePath(`/rooms/${roomSlug}`);
   return result;
+}
+
+/**
+ * The room's poll, which used to be `router.refresh()` every four seconds.
+ *
+ * That re-ran the whole route on every tick of every open tab: an Arcjet
+ * decision, Clerk's `currentUser()`, `isAdmin()`, the layout's `user.upsert`
+ * — a write, bumping `updated_at` — and then both of the page's own queries.
+ * Four transactions and an auth round trip, nine hundred times an hour, to
+ * learn whether anybody had said anything. This reads the messages and
+ * nothing else.
+ */
+export async function readMessages(roomSlug: string) {
+  // Awaited rather than returned, because a `"use server"` module may only
+  // export async functions and biome's useAwait wants an async one to await.
+  return await asCurrentUser((userId) =>
+    withUser(userId, async (tx) => {
+      const { messages } = await readRoom(tx, roomSlug);
+      return messages;
+    })
+  );
 }
