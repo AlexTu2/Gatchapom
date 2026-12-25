@@ -79,6 +79,23 @@ anywhere. Nothing in the schema can prevent that, so `withUser` checks
 which catches the owner, a superuser and a `BYPASSRLS` role alike, where
 comparing `current_user` to a name would miss the third.
 
+### Chat
+
+Reads in a room are shared — everyone sees everyone's messages, which is the
+one read policy in this schema that is not own-rows-only, and Phase 4's gate
+needs it. Writes are still the author's own.
+
+A sticker attached to a message has to be one the sender owns, and that is a
+composite foreign key from `message (user_id, sticker_id)` onto `user_sticker`,
+not a check inside a server action. A foreign key containing a NULL is
+satisfied by default, which is what keeps a text-only message legal. v1 would
+have accepted any sticker id the browser named.
+
+There is no push channel. next-forge ships Liveblocks and its key is optional,
+so a deployment without one has nothing to push over; an open room polls every
+four seconds instead. That is enough for two browsers to see each other, and it
+is not realtime.
+
 ### What the database enforces, and what it does not
 
 Worth being exact about, because the two are easy to conflate:

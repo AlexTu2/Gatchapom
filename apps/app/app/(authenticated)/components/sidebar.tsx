@@ -17,7 +17,12 @@ import {
   SidebarMenuItem,
 } from "@repo/design-system/components/ui/sidebar";
 import { NotificationsTrigger } from "@repo/notifications/components/trigger";
-import { LayersIcon, StoreIcon, TimerIcon } from "lucide-react";
+import {
+  LayersIcon,
+  MessagesSquareIcon,
+  StoreIcon,
+  TimerIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -28,7 +33,7 @@ interface GlobalSidebarProperties {
 }
 
 /**
- * Four routes, which is all there is. next-forge ships a Platform/Projects
+ * Five routes, which is all there is. next-forge ships a Platform/Projects
  * demo tree here; keeping placeholder links that go to "#" is worse than
  * having fewer of them.
  */
@@ -37,6 +42,7 @@ const NAV = [
   { title: "Focus", url: "/focus", icon: TimerIcon },
   { title: "Store", url: "/store", icon: StoreIcon },
   { title: "Collection", url: "/collection", icon: LayersIcon },
+  { title: "The commons", url: "/rooms/commons", icon: MessagesSquareIcon },
 ] as const;
 
 export const GlobalSidebar = ({ children }: GlobalSidebarProperties) => {
