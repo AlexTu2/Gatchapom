@@ -226,16 +226,18 @@ pull_request run with `Failed to resolve import "./generated/client"` — it was
 ordering luck, not a code difference. There is no cycle: a package's `test`
 waits on its *dependencies’* build, never its own.
 
-### The browser gates, which have not run
+### The browser gates
 
 `e2e/` holds a Playwright spec for each of the two plan gates that needs a real
 browser — Phase 3's "earn, then open a pack" and Phase 4's two-browser sticker
-test. **Neither has ever been executed**, because both need a deployed URL and
-two Clerk accounts and neither exists yet. They are committed so the gates are
-executable rather than still to be designed; `e2e/README.md` says exactly what
-is missing, how long they take and why, and which half of the Phase 4 gate a
-browser can only partly make. Nothing in CI runs them, and a committed spec is
-not a passing one.
+test. All three pass, most recently against the deployed beta at
+`https://gatchapom.vercel.app`: 3 passed in 11.2 minutes, of which 10.5 is the
+focus spec waiting out a real session.
+
+Nothing in CI runs them. They need a running deployment and two real Clerk
+accounts, so they stay a manual gate; `e2e/README.md` says what they need, how
+long they take and why, and which half of the Phase 4 gate a browser can only
+partly make.
 
 ## Rules v2 keeps
 
@@ -300,13 +302,11 @@ no error.
    optional and degrades to the feature being off.
 
 5. **Vercel.** The app is `apps/app` and the API is `apps/api`; each needs its
-   own project with that root directory and the Next.js preset. The two
-   existing `gatchapom` projects point at the repository root with the Vite
-   preset, which is v1's shape, so they build `main` and fail on `v2` — they
-   have to be repointed or replaced at cutover, and whichever serves the domain
-   has to be decided then.
+   own project with that root directory and the Next.js preset. Everything else
+   is left on the defaults — Vercel reads the monorepo's `turbo.json` and
+   installs from the root by itself.
 
-6. **Smoke test the live domain.**
+6. **Smoke test.**
 
    ```bash
    node scripts/smoke.mjs https://<app host> https://<api host>
@@ -317,6 +317,34 @@ no error.
    security is in force for the connection production is using. A 500 on the
    second usually means the Clerk keys are missing rather than that anything is
    broken.
+
+### Where it is deployed now
+
+| | Project | URL |
+|---|---|---|
+| v2 beta, the app | `gatchapom` | `https://gatchapom.vercel.app` |
+| v2 beta, the API | `gatchapom-api` | `https://gatchapom-api.vercel.app` |
+| **v1, still live** | `gatchapom-prod` | `gatchapom.com` |
+
+v1 is untouched. Promoting v2 to `gatchapom.com` means repointing
+`gatchapom-prod` the same way, and is a decision rather than a step.
+
+Both beta projects are deployed from a workstation, not from a push:
+
+```bash
+VERCEL_ORG_ID=<team> VERCEL_PROJECT_ID=<project> vercel deploy --prod --yes
+```
+
+`gatchapom-api` has no Git connection, because linking one through the API
+needs a GitHub login connection this account does not have, and `gatchapom`
+still has `main` as its production branch — so a push to `v2` builds a preview
+and nothing else. Connecting the API's repository and setting that branch to
+`v2` in the dashboard would make both automatic; neither is done.
+
+Vercel Authentication is on for both, scoped to production deployment URLs and
+all previews. The `*.vercel.app` project aliases above are reachable without
+it, which is what lets the smoke test and the browser gates run; the immutable
+per-deployment URLs are not.
 
 ## Parity with v1
 

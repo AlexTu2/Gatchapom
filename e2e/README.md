@@ -14,11 +14,11 @@ which 10.3 is the focus spec waiting out a real session. Nothing in CI runs
 them — they need a running app and two real Clerk accounts, so they stay a
 manual gate.
 
-Read the Phase 3 gate carefully before calling it closed: it says "on the beta
-URL", and there is no beta URL yet — the deployment is deferred to Phase 6. A
-local production build exercises the same code against the same database, so
-the specs are doing their job, but the clause stays open until they have been
-run against a deployment.
+They have since also been run against the deployed beta at
+`https://gatchapom.vercel.app`, which is what Phase 3's gate means by "on the
+beta URL": 3 passed in 11.2 minutes. A local production build is still the
+quicker way to run them while changing them, and exercises the same code
+against the same database.
 
 What the database held afterwards, which is the gate restated in rows:
 
