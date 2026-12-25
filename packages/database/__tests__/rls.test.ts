@@ -40,6 +40,7 @@ const DENIED_OR_RLS_ERROR = /permission denied|row-level security/i;
 const ROLE_NOT_SELF_ASSIGNABLE_ERROR = /role is not self-assignable/i;
 const PERMISSION_DENIED_ERROR = /permission denied/i;
 const FOREIGN_KEY_ERROR = /violates foreign key constraint/i;
+const PREFERENCE_RANGE_ERROR = /user_timer_preferences_range/i;
 
 const USER_A = `user_a_${randomUUID()}`;
 const USER_B = `user_b_${randomUUID()}`;
@@ -483,9 +484,53 @@ describe("the ledger is append-only for the application", () => {
 
 describe("privilege cannot be self-granted", () => {
   it("refuses to promote itself to admin", async () => {
+    // Two locks, and this asserts both. The outer one is the privilege: since
+    // 20261225234500_preferences, UPDATE is granted on named columns and `role`
+    // is not among them, so the statement does not reach the row.
     await expect(
       asUser(USER_A, `UPDATE "user" SET role = 'ADMIN' WHERE id = $1`, [USER_A])
-    ).rejects.toThrow(ROLE_NOT_SELF_ASSIGNABLE_ERROR);
+    ).rejects.toThrow(PERMISSION_DENIED_ERROR);
+
+    // The inner one is the trigger, which a future migration granting the
+    // column would expose. Granting it here is how that future is tested now,
+    // rather than discovering the trigger had quietly stopped working.
+    await admin.query(`GRANT UPDATE (role) ON "user" TO "${APP_ROLE}"`);
+    try {
+      await expect(
+        asUser(USER_A, `UPDATE "user" SET role = 'ADMIN' WHERE id = $1`, [
+          USER_A,
+        ])
+      ).rejects.toThrow(ROLE_NOT_SELF_ASSIGNABLE_ERROR);
+    } finally {
+      await admin.query(`REVOKE UPDATE (role) ON "user" FROM "${APP_ROLE}"`);
+    }
+  });
+
+  it("refuses a timer preference outside the allowed range", async () => {
+    // The settings form offers 10-60 / 1-30 / 5-60 / 0-100, and the form is not
+    // what holds them. These columns are presentation only: the length a
+    // session really runs for is focus_session.planned_minutes, stamped by the
+    // server. v1's equivalent setting decided the payout, which is how an
+    // interval of 1 paid the bonus every session.
+    for (const column of [
+      "work_minutes = 5",
+      "work_minutes = 61",
+      "short_break_minutes = 0",
+      "long_break_minutes = 999",
+      "volume = 101",
+    ]) {
+      await expect(
+        asUser(USER_A, `UPDATE "user" SET ${column} WHERE id = $1`, [USER_A])
+      ).rejects.toThrow(PREFERENCE_RANGE_ERROR);
+    }
+
+    const inRange = await asUser(
+      USER_A,
+      `UPDATE "user" SET work_minutes = 50, short_break_minutes = 10,
+              long_break_minutes = 30, volume = 80 WHERE id = $1`,
+      [USER_A]
+    );
+    expect(inRange.rowCount).toBe(1);
   });
 
   it("refuses to be born an admin", async () => {

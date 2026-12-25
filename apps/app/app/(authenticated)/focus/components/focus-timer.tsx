@@ -2,7 +2,7 @@
 
 import { Button } from "@repo/design-system/components/ui/button";
 import { Progress } from "@repo/design-system/components/ui/progress";
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   abandonSession,
@@ -20,6 +20,10 @@ import {
  * nothing. v1 is why that is worth saying out loud: a `localStorage` flag there
  * turned twenty-five minutes into twenty-five seconds, and the browser then told
  * the server what it had earned.
+ *
+ * The break afterwards is the opposite: entirely the browser's, because a break
+ * earns nothing and so there is nothing to protect. It is not written down
+ * anywhere, and closing the tab ends it.
  */
 
 interface RunningSession {
@@ -29,12 +33,26 @@ interface RunningSession {
   startedAt: string;
 }
 
-const LENGTHS = [10, 25, 50] as const;
+interface Preferences {
+  longBreakMinutes: number;
+  shortBreakMinutes: number;
+  volume: number;
+  workMinutes: number;
+}
+
+interface Break {
+  endsAt: number;
+  kind: "long" | "short";
+}
 
 const SECOND = 1000;
 
-function remainingSeconds(earnsAt: string, now: number): number {
-  return Math.max(0, Math.ceil((Date.parse(earnsAt) - now) / SECOND));
+/** A plain sine tone, generated here. Original, and so needs nobody's licence. */
+const TONE_HZ = 660;
+const TONE_SECONDS = 0.18;
+
+function remainingSeconds(target: number, now: number): number {
+  return Math.max(0, Math.ceil((target - now) / SECOND));
 }
 
 function clockFace(totalSeconds: number): string {
@@ -43,30 +61,136 @@ function clockFace(totalSeconds: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function FocusTimer({ running }: { running: RunningSession | null }) {
+function playTone(volume: number): void {
+  if (volume <= 0 || typeof window === "undefined") {
+    return;
+  }
+
+  try {
+    const audio = new AudioContext();
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+
+    oscillator.frequency.value = TONE_HZ;
+    // A quarter of the nominal level at most: this is a notification, not music.
+    gain.gain.value = (volume / 100) * 0.25;
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(audio.currentTime + TONE_SECONDS);
+    oscillator.onended = () => audio.close();
+  } catch {
+    // A browser that refuses to make a sound before the page has been clicked
+    // is behaving correctly; the visible countdown is the notification that
+    // always works.
+  }
+}
+
+export function FocusTimer({
+  running,
+  preferences,
+  completedSessions,
+}: {
+  running: RunningSession | null;
+  preferences: Preferences;
+  completedSessions: number;
+}) {
   const [pending, start] = useTransition();
   const [now, setNow] = useState(() => Date.now());
+  const [rest, setRest] = useState<Break | null>(null);
+  const soundedFor = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!running) {
+    if (!(running || rest)) {
       return;
     }
 
     const tick = setInterval(() => setNow(Date.now()), SECOND);
     return () => clearInterval(tick);
-  }, [running]);
+  }, [running, rest]);
 
-  function run(action: () => Promise<{ ok: boolean; message?: string }>) {
-    start(async () => {
-      const result = await action();
+  // One tone per session, when its countdown reaches zero. The ref is what
+  // keeps a re-render from sounding it again.
+  useEffect(() => {
+    if (!running) {
+      return;
+    }
 
-      if (!result.ok) {
+    const due = remainingSeconds(Date.parse(running.earnsAt), now) === 0;
+
+    if (due && soundedFor.current !== running.id) {
+      soundedFor.current = running.id;
+      playTone(preferences.volume);
+    }
+  }, [running, now, preferences.volume]);
+
+  // Ends the break when its time is up, and sounds the same tone. In an effect
+  // rather than during render, so the state change is not a side effect of
+  // drawing.
+  useEffect(() => {
+    if (rest && remainingSeconds(rest.endsAt, now) === 0) {
+      setRest(null);
+      playTone(preferences.volume);
+    }
+  }, [rest, now, preferences.volume]);
+
+  const run = useCallback(
+    (
+      action: () => Promise<{ ok: boolean; message?: string }>,
+      onDone?: () => void
+    ) => {
+      start(async () => {
+        const result = await action();
+
+        if (result.ok) {
+          onDone?.();
+          return;
+        }
+
         toast.error(result.message ?? "That did not work.");
-      }
-    });
+      });
+    },
+    []
+  );
+
+  if (rest) {
+    const left = remainingSeconds(rest.endsAt, now);
+    const total =
+      (rest.kind === "long"
+        ? preferences.longBreakMinutes
+        : preferences.shortBreakMinutes) * 60;
+
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex items-baseline gap-3">
+          <p className="font-semibold text-5xl tabular-nums">
+            {clockFace(left)}
+          </p>
+          <p className="text-muted-foreground text-sm">
+            {rest.kind === "long" ? "long break" : "short break"}
+          </p>
+        </div>
+
+        <Progress value={((total - left) / total) * 100} />
+
+        <div>
+          <Button onClick={() => setRest(null)} variant="outline">
+            Skip the break
+          </Button>
+        </div>
+
+        <p className="text-muted-foreground text-xs">
+          A break earns nothing, so this one is only in your browser. Nothing is
+          written down and closing the tab ends it.
+        </p>
+      </div>
+    );
   }
 
   if (!running) {
+    const lengths = [10, preferences.workMinutes, 50].filter(
+      (minutes, index, all) => all.indexOf(minutes) === index
+    );
+
     return (
       <div className="flex flex-col gap-4">
         <p className="text-muted-foreground text-sm">
@@ -74,12 +198,14 @@ export function FocusTimer({ running }: { running: RunningSession | null }) {
           the browser has in it.
         </p>
         <div className="flex flex-wrap gap-2">
-          {LENGTHS.map((minutes) => (
+          {lengths.map((minutes) => (
             <Button
               disabled={pending}
               key={minutes}
               onClick={() => run(() => startSession(minutes))}
-              variant={minutes === 25 ? "default" : "outline"}
+              variant={
+                minutes === preferences.workMinutes ? "default" : "outline"
+              }
             >
               {minutes} minutes
             </Button>
@@ -93,9 +219,21 @@ export function FocusTimer({ running }: { running: RunningSession | null }) {
     );
   }
 
-  const left = remainingSeconds(running.earnsAt, now);
+  const left = remainingSeconds(Date.parse(running.earnsAt), now);
   const total = running.plannedMinutes * 60;
   const done = left === 0;
+
+  function beginBreak() {
+    // The completion that just happened is the next one after what the page was
+    // rendered with, and every fourth earns the long break.
+    const kind = (completedSessions + 1) % 4 === 0 ? "long" : "short";
+    const minutes =
+      kind === "long"
+        ? preferences.longBreakMinutes
+        : preferences.shortBreakMinutes;
+
+    setRest({ kind, endsAt: Date.now() + minutes * 60 * SECOND });
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -111,7 +249,12 @@ export function FocusTimer({ running }: { running: RunningSession | null }) {
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={!done || pending}
-          onClick={() => run(() => completeSession(running.id))}
+          onClick={() =>
+            run(
+              () => completeSession(running.id),
+              () => beginBreak()
+            )
+          }
         >
           {done ? "Collect" : "Collect when it finishes"}
         </Button>
@@ -125,8 +268,10 @@ export function FocusTimer({ running }: { running: RunningSession | null }) {
       </div>
 
       <p className="text-muted-foreground text-xs">
-        Giving up earns nothing and writes no ledger row. Collecting early is
-        refused by the server, not hidden by this button.
+        Close the tab if you like — the clock is the server&apos;s, so the
+        session is still running when you come back. Giving up earns nothing and
+        writes no ledger row, and collecting early is refused by the server
+        rather than hidden by this button.
       </p>
     </div>
   );

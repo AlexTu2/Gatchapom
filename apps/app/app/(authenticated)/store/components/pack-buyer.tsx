@@ -2,7 +2,7 @@
 
 import { Badge } from "@repo/design-system/components/ui/badge";
 import { Button } from "@repo/design-system/components/ui/button";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { buyPacks } from "@/app/actions/economy";
 
@@ -28,6 +28,9 @@ interface Opened {
   spent: number;
 }
 
+/** How long between cards appearing. v1 called this "an animated experience". */
+const REVEAL_MS = 220;
+
 const RARITY_TONE: Record<string, string> = {
   COMMON: "secondary",
   UNCOMMON: "secondary",
@@ -47,6 +50,18 @@ export function PackBuyer({
 }) {
   const [pending, start] = useTransition();
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [revealed, setRevealed] = useState(0);
+
+  // The cards appear one at a time. Nothing about the draw depends on this —
+  // it already happened, on the server, before this component heard about it.
+  useEffect(() => {
+    if (!opened || revealed >= opened.drawn.length) {
+      return;
+    }
+
+    const next = setTimeout(() => setRevealed((count) => count + 1), REVEAL_MS);
+    return () => clearTimeout(next);
+  }, [opened, revealed]);
 
   const affordable = Math.min(10, Math.floor(balance / priceCoins));
 
@@ -55,6 +70,7 @@ export function PackBuyer({
       const result = await buyPacks(packId, count);
 
       if (result.ok) {
+        setRevealed(0);
         setOpened(result.data);
         return;
       }
@@ -90,8 +106,9 @@ export function PackBuyer({
             Spent {opened.spent}, balance now {opened.balance}.
           </p>
           <div className="flex flex-wrap gap-2">
-            {opened.drawn.map((card) => (
+            {opened.drawn.slice(0, revealed).map((card) => (
               <Badge
+                className="fade-in zoom-in-95 animate-in"
                 key={card.key}
                 variant={
                   (RARITY_TONE[card.rarity] ?? "secondary") as
@@ -104,9 +121,13 @@ export function PackBuyer({
               </Badge>
             ))}
           </div>
+          {revealed < opened.drawn.length && (
+            <p className="text-muted-foreground text-sm">Opening…</p>
+          )}
           <p className="text-muted-foreground text-xs">
             Drawn by the server with crypto.randomInt and recorded, so an
-            opening can be audited after the fact.
+            opening can be audited after the fact. This reveal is decoration
+            over a result that already exists.
           </p>
         </div>
       )}

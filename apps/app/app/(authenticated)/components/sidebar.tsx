@@ -20,6 +20,7 @@ import { NotificationsTrigger } from "@repo/notifications/components/trigger";
 import {
   LayersIcon,
   MessagesSquareIcon,
+  Settings2Icon,
   StoreIcon,
   TimerIcon,
 } from "lucide-react";
@@ -33,7 +34,7 @@ interface GlobalSidebarProperties {
 }
 
 /**
- * Five routes, which is all there is. next-forge ships a Platform/Projects
+ * Six routes, which is all there is. next-forge ships a Platform/Projects
  * demo tree here; keeping placeholder links that go to "#" is worse than
  * having fewer of them.
  */
@@ -43,6 +44,7 @@ const NAV = [
   { title: "Store", url: "/store", icon: StoreIcon },
   { title: "Collection", url: "/collection", icon: LayersIcon },
   { title: "The commons", url: "/rooms/commons", icon: MessagesSquareIcon },
+  { title: "Settings", url: "/settings", icon: Settings2Icon },
 ] as const;
 
 export const GlobalSidebar = ({ children }: GlobalSidebarProperties) => {

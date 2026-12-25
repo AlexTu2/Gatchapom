@@ -34,7 +34,13 @@ const Focus = async () => {
     withUser(userId, (tx) =>
       tx.user.findUniqueOrThrow({
         where: { id: userId },
-        select: { completedSessions: true },
+        select: {
+          completedSessions: true,
+          workMinutes: true,
+          shortBreakMinutes: true,
+          longBreakMinutes: true,
+          volume: true,
+        },
       })
     ),
   ]);
@@ -50,6 +56,13 @@ const Focus = async () => {
         <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
           <div className="rounded-xl bg-muted/50 p-6">
             <FocusTimer
+              completedSessions={completed.completedSessions}
+              preferences={{
+                workMinutes: completed.workMinutes,
+                shortBreakMinutes: completed.shortBreakMinutes,
+                longBreakMinutes: completed.longBreakMinutes,
+                volume: completed.volume,
+              }}
               running={
                 running && {
                   id: running.id,
