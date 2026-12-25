@@ -14,11 +14,14 @@ which 10.3 is the focus spec waiting out a real session. Nothing in CI runs
 them — they need a running app and two real Clerk accounts, so they stay a
 manual gate.
 
-They have since also been run against the deployed beta at
+They have since been run twice against the deployed beta at
 `https://gatchapom.vercel.app`, which is what Phase 3's gate means by "on the
-beta URL": 3 passed in 11.2 minutes. A local production build is still the
-quicker way to run them while changing them, and exercises the same code
-against the same database.
+beta URL": 3 passed in 11.2 minutes both times. The second run was through
+Vercel Authentication using the bypass below, which is what proves the
+`_vercel_jwt` cookie carries as far as `context.request` — the third spec
+replays a server action from a raw request context and it was not walled.
+A local production build is still the quicker way to run them while changing
+them, and exercises the same code against the same database.
 
 What the database held afterwards, which is the gate restated in rows:
 
@@ -134,9 +137,15 @@ this instance; if it starts to, the fix is `clerkSetup()` in a global setup plus
   ```
 
   The same `user_id in (…)` filter covers `focus_session`, `pack_opening`,
-  `user_sticker` and `message`. The per-run `pack` and `sticker` rows are not
-  user-scoped and have to go by their code suffix instead, and
+  `user_sticker` and `message`; `pack_opening_card` hangs off `opening_id` and
+  has to go first. The per-run `pack` and `sticker` rows are not user-scoped,
+  so they go by code — `where code like 'e2e\_%'`, with the underscore
+  escaped, and **stickers before packs**, because `sticker_pack_id_fkey` is
+  `ON DELETE RESTRICT` and the other order fails with SQLSTATE 23001. Last,
   `user.completed_sessions` has to be set back by hand.
+
+  Done that way after the run above, the database is back to what `seed.ts`
+  leaves: 1 pack, 5 stickers, 1 room, the 2 accounts, and nothing else.
 
   Unscoped deletes were safe while the database held nobody else — on
   2026-12-25 `select id from "user"` returned exactly the two test accounts.
