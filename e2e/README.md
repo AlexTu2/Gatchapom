@@ -11,8 +11,14 @@ Three specs across two files, one file per plan gate:
 then `bun run start`) on `http://localhost:3000`, talking to the Neon
 `gatchapom-v2` database as the `gatchapom_app` role. Run time 10.8 minutes, of
 which 10.3 is the focus spec waiting out a real session. Nothing in CI runs
-them — they need a deployment and two real Clerk accounts, so they stay a
+them — they need a running app and two real Clerk accounts, so they stay a
 manual gate.
+
+Read the Phase 3 gate carefully before calling it closed: it says "on the beta
+URL", and there is no beta URL yet — the deployment is deferred to Phase 6. A
+local production build exercises the same code against the same database, so
+the specs are doing their job, but the clause stays open until they have been
+run against a deployment.
 
 What the database held afterwards, which is the gate restated in rows:
 
@@ -28,9 +34,10 @@ What the database held afterwards, which is the gate restated in rows:
 
 1. **A running app.** `E2E_BASE_URL` must point at one with a migrated, seeded
    database. There is deliberately no `webServer` in `playwright.config.ts`:
-   the gate says "on the beta URL". A local `bun run start` satisfies it; `bun
-   --bun next dev` does not, because Turbopack's dev server fails to load the
-   `node:crypto` chunk and every page 500s.
+   the gate says "on the beta URL", so the server is somebody else's problem.
+   A local `bun run start` is enough to run them; `bun --bun next dev` is not,
+   because Turbopack's dev server fails to load the `node:crypto` chunk and
+   every page 500s.
 2. **Two Clerk accounts**, as `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` and
    `E2E_MEMBER_EMAIL` / `E2E_MEMBER_PASSWORD`. Use `+clerk_test` addresses on a
    development instance — see the sign-in note below. The first must be an
@@ -53,9 +60,12 @@ E2E_MEMBER_EMAIL=… E2E_MEMBER_PASSWORD=… \
 bun run test:e2e
 ```
 
-Do not pipe that command into `head` or any other short reader. Playwright's
-reporter dies on the SIGPIPE and the run hangs at 0 % CPU with three tests
-still "running" and nothing written to the database.
+Do not pipe that command into `head` or any other short reader. The list
+reporter writes a line per test only as each one finishes, so for the first
+ten minutes there is nothing to read anyway, and a truncating reader leaves no
+way to tell a run that is waiting from one that is stuck. Read the file the
+run writes instead, and ask the database: rows appear within the first minute
+if sign-in worked.
 
 ## Signing in
 

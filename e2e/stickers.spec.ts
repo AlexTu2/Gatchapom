@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { admin, member, signIn } from "./helpers";
 
 /**
@@ -23,6 +23,19 @@ const COUNT_SUFFIX = /\s*×\d+$/;
  */
 const STICKER_PICKER = "form + div > button";
 
+/**
+ * The viewer's own sticker messages. "· you" is how the transcript marks them,
+ * so this says "sent by whoever is looking" and means a different set in each
+ * of the two browsers.
+ *
+ * It matches the ancestors that contain a message as well as the message row
+ * itself, which is why it is only ever used as a count to compare against
+ * another count, or asserted to be zero.
+ */
+function ownMessages(page: Page) {
+  return page.locator("div", { hasText: "· you" }).filter({ hasText: "sent " });
+}
+
 test("a sticker one person sends appears for the other", async ({
   browser,
 }) => {
@@ -45,13 +58,20 @@ test("a sticker one person sends appears for the other", async ({
     // Strip the "×3" a duplicate adds, leaving the name the room will print.
     const name = (await first.innerText()).replace(COUNT_SUFFIX, "").trim();
 
+    // Counted, not merely looked for. Nothing is torn down between runs, so
+    // yesterday's identical line is still in the room — asserting that one is
+    // visible would pass without anything being sent today, and asserting
+    // that exactly one is would fail on the second run for the opposite
+    // reason. What this gate is about is that the second browser sees one
+    // more than it saw a moment ago.
+    const line = watcher.getByText(`sent ${name}`);
+    const before = await line.count();
+
     await first.click();
 
     // The room polls every four seconds, so this is the thing to be patient
     // about rather than the thing to assert instantly.
-    await expect(watcher.getByText(`sent ${name}`)).toBeVisible({
-      timeout: 30 * 1000,
-    });
+    await expect(line).toHaveCount(before + 1, { timeout: 30 * 1000 });
   } finally {
     await senderContext.close();
     await watcherContext.close();
@@ -102,11 +122,37 @@ test("a sticker the sender owns cannot be sent by someone who does not", async (
     const body = sent.postData();
     expect(body).toBeTruthy();
 
-    const replay = await watcherContext.request.post(sent.url(), {
-      headers,
+    // Prove the replay itself works before reading anything into its silence.
+    // A request that never reached the action — bounced to sign-in, missing a
+    // header Next needs, addressed at an action id that moved — also writes
+    // nothing, and would pass the assertion below while testing nothing at
+    // all. So the same captured request goes back from the admin's own
+    // context first, where it must post a second sticker.
+    const sentByMe = ownMessages(sender);
+    await sender.reload();
+    const before = await sentByMe.count();
+
+    const control = await senderContext.request.post(sent.url(), {
       data: body ?? "",
       failOnStatusCode: false,
+      headers,
     });
+
+    expect(control.status()).toBe(200);
+    await sender.reload();
+    await expect(sentByMe).toHaveCount(before + 1);
+
+    // Now the same request from the member, who owns nothing.
+    const replay = await watcherContext.request.post(sent.url(), {
+      data: body ?? "",
+      failOnStatusCode: false,
+      headers,
+    });
+
+    // 200, because the action answers rather than throwing: every failure
+    // arm returns `{ ok: false }`. That is what separates a refusal from the
+    // request having gone nowhere, which the control above already ruled out.
+    expect(replay.status()).toBe(200);
 
     // What must be true is that nothing was written. The action's own failure
     // arm comes back inside an RSC payload, which is not worth parsing; the
@@ -116,9 +162,7 @@ test("a sticker the sender owns cannot be sent by someone who does not", async (
     expect(text).not.toContain('"ok":true');
 
     await watcher.reload();
-    await expect(
-      watcher.locator("div", { hasText: "· you" }).filter({ hasText: "sent " })
-    ).toHaveCount(0);
+    await expect(ownMessages(watcher)).toHaveCount(0);
   } finally {
     await senderContext.close();
     await watcherContext.close();

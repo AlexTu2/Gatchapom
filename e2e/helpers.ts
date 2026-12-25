@@ -77,14 +77,49 @@ export function member(): Account {
 }
 
 /**
+ * Resolves true once Clerk has actually sent a code, false if it never does.
+ *
+ * It has to be armed before the click that causes the request, which is why
+ * this is a free function and not something `passDeviceCheck` can do for
+ * itself. Rejection is folded into `false` here so that the unawaited promise
+ * cannot become an unhandled rejection while the form is still being filled.
+ *
+ * The URL is matched on "prepare" rather than on one endpoint, because which
+ * one Clerk calls depends on whether it treats the code as a first factor, a
+ * second factor or a device check.
+ */
+function watchForCodeToBeSent(page: Page): Promise<boolean> {
+  return page
+    .waitForResponse(
+      (response) =>
+        response.url().includes("prepare") &&
+        response.request().method() === "POST" &&
+        response.ok(),
+      { timeout: CLERK_STEP_MS }
+    )
+    .then(
+      () => true,
+      () => false
+    );
+}
+
+/**
  * Clears Clerk's "You're signing in from a new device" step when it appears.
  *
- * Clerk's own OTP field submits itself once the sixth digit lands, so there is
- * no button to press afterwards. The step is skipped when Clerk already trusts
- * the device, which is why a missing box returns quietly rather than failing —
- * what proves the sign-in landed is the `waitForURL` that follows it.
+ * The six boxes render before Clerk has finished sending the code, and typing
+ * into them early is refused with "You need to send a verification code before
+ * attempting to verify" — which looks exactly like a wrong code. So this waits
+ * for the send to come back before typing. Clerk's own field then submits
+ * itself once the sixth digit lands; there is no button to press.
+ *
+ * The step is skipped when Clerk already trusts the device, which is why a
+ * missing box returns quietly rather than failing — what proves the sign-in
+ * landed is the `waitForURL` that follows it.
  */
-async function passDeviceCheck(page: Page): Promise<void> {
+async function passDeviceCheck(
+  page: Page,
+  sent: Promise<boolean>
+): Promise<void> {
   const code = page.getByRole("textbox", { name: VERIFICATION_PROMPT });
   const asked = await code
     .waitFor({ state: "visible", timeout: CLERK_STEP_MS })
@@ -95,6 +130,12 @@ async function passDeviceCheck(page: Page): Promise<void> {
 
   if (!asked) {
     return;
+  }
+
+  if (!(await sent)) {
+    throw new Error(
+      "Clerk asked for a verification code but never sent one. Check that the account is a `+clerk_test` address on a development instance."
+    );
   }
 
   await code.pressSequentially(TEST_CODE);
@@ -115,9 +156,12 @@ export async function signIn(page: Page, account: Account): Promise<void> {
   await page.getByRole("button", { exact: true, name: CONTINUE }).click();
 
   await page.locator(PASSWORD_FIELD).fill(account.password);
+
+  const sent = watchForCodeToBeSent(page);
+
   await page.getByRole("button", { exact: true, name: CONTINUE }).click();
 
-  await passDeviceCheck(page);
+  await passDeviceCheck(page, sent);
 
   await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"), {
     timeout: CLERK_STEP_MS,
