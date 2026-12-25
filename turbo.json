@@ -9,7 +9,7 @@
       "outputs": [".next/**", "!.next/cache/**", "**/generated/**"]
     },
     "test": {
-      "dependsOn": ["^test"]
+      "dependsOn": ["^test", "^build"]
     },
     "analyze": {
       "dependsOn": ["^analyze"]

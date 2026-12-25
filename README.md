@@ -150,6 +150,14 @@ against a Postgres service container built from empty. Neither needs a secret.
 `dependsOn: ["^build", "test"]`, so anything reachable from `test` would run
 during every build, including Vercel's, where there is no database.
 
+`test` declares `dependsOn: ["^test", "^build"]`, and the `^build` half is
+load-bearing. Without it turbo is free to run `api#test` before
+`@repo/database#build`, and `prisma generate` is what writes
+`./generated/client`. The same commit passed on a push run and failed on a
+pull_request run with `Failed to resolve import "./generated/client"` — it was
+ordering luck, not a code difference. There is no cycle: a package's `test`
+waits on its *dependencies’* build, never its own.
+
 ### The browser gates, which have not run
 
 `e2e/` holds a Playwright spec for each of the two plan gates that needs a real
