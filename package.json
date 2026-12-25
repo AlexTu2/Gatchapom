@@ -16,7 +16,8 @@
     "seed": "cd packages/database && bun run prisma/seed.ts",
     "db:push": "cd packages/database && bunx prisma format && bunx prisma generate && bunx prisma db push",
     "clean": "git clean -xdf node_modules",
-    "test:db": "cd packages/database && vitest run --config vitest.config.mts"
+    "test:db": "cd packages/database && vitest run --config vitest.config.mts",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.6",

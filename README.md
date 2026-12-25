@@ -158,6 +158,67 @@ during every build, including Vercel's, where there is no database.
 - The server counts completions and pays the bonus on every fourth.
 - Uploading stickers is an admin route.
 
+## Deploying
+
+In order, because two of these steps are easy to get wrong in a way that shows
+no error.
+
+1. **A Postgres.** Neon or anything else. Create the database, then
+   `DATABASE_URL=... bun run migrate:deploy` and `DATABASE_URL=... bun run seed`.
+   The migration creates the `gatchapom_app` role with no password, so nothing
+   secret enters migration history.
+
+2. **Give that role a login.**
+
+   ```sql
+   ALTER ROLE "gatchapom_app" LOGIN PASSWORD '<generated>';
+   ```
+
+   Do this in SQL, not in a provider's console. A role created in the Neon
+   console is granted membership of `neon_superuser`, which carries
+   `BYPASSRLS`, and a role with that attribute skips every policy here. The
+   hardening migration refuses to run against a `gatchapom_app` that is a
+   superuser or has `BYPASSRLS`, and re-asserts the attributes where it is
+   allowed to, but it can only do that when it is run — so do not create the
+   role any other way.
+
+3. **Point the application at that role, not at the migrate role.** This is the
+   step with no error message. There is one `DATABASE_URL` in this repository,
+   because Prisma 7 reads the migration URL from `prisma.config.ts` and has no
+   `--url` flag, so the privileged URL has to be the one with that name. If the
+   deployed app gets the same value the migration did, every policy in the
+   schema is skipped, silently, and the dashboard's collection tile starts
+   showing the sum of everybody's. So: set `DATABASE_URL` in the hosting
+   environment to the `gatchapom_app` URL, and keep the migrate URL out of it.
+
+   Two things catch it if this goes wrong. `withUser` checks
+   `row_security_active` on every transaction and throws, and the API's
+   `/health` route answers `503 ISOLATION NOT ENFORCED` without needing anyone
+   to sign in.
+
+4. **A Clerk application.** Set its publishable and secret keys, and the webhook
+   secret if the webhook route is used. Everything else in `.env.example` is
+   optional and degrades to the feature being off.
+
+5. **Vercel.** The app is `apps/app` and the API is `apps/api`; each needs its
+   own project with that root directory and the Next.js preset. The two
+   existing `gatchapom` projects point at the repository root with the Vite
+   preset, which is v1's shape, so they build `main` and fail on `v2` — they
+   have to be repointed or replaced at cutover, and whichever serves the domain
+   has to be decided then.
+
+6. **Smoke test the live domain.**
+
+   ```bash
+   node scripts/smoke.mjs https://<app host> https://<api host>
+   ```
+
+   Three checks, no account and no secret needed: the app answers, an anonymous
+   visitor to `/focus` is sent to sign in rather than to a 500, and row-level
+   security is in force for the connection production is using. A 500 on the
+   second usually means the Clerk keys are missing rather than that anything is
+   broken.
+
 ## Parity with v1
 
 Every line of v1's README feature list, and what became of it. Three of them
