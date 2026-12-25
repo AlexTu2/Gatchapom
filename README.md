@@ -219,9 +219,8 @@ no error.
    because Prisma 7 reads the migration URL from `prisma.config.ts` and has no
    `--url` flag, so the privileged URL has to be the one with that name. If the
    deployed app gets the same value the migration did, every policy in the
-   schema is skipped, silently, and the dashboard's collection tile starts
-   showing the sum of everybody's. So: set `DATABASE_URL` in the hosting
-   environment to the `gatchapom_app` URL, and keep the migrate URL out of it.
+   schema is skipped. So: set `DATABASE_URL` in the hosting environment to the
+   `gatchapom_app` URL, and keep the migrate URL out of it.
 
    Two things catch it if this goes wrong. `withUser` checks
    `row_security_active` on every transaction and throws, and the API's

@@ -65,7 +65,13 @@ export function PackBuyer({
     return () => clearTimeout(next);
   }, [opened, revealed]);
 
-  const affordable = Math.min(10, Math.floor(balance / priceCoins));
+  // `pack_price_coins_positive` makes a zero price impossible now, but this
+  // divided by it before that constraint existed and produced NaN, which
+  // compares false against everything — so all three buttons enabled and the
+  // "you cannot afford this" line never appeared. Guarding the divisor costs
+  // nothing and does not depend on a constraint added later.
+  const affordable =
+    priceCoins > 0 ? Math.min(10, Math.floor(balance / priceCoins)) : 0;
 
   function buy(count: number) {
     start(async () => {

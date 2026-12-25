@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import type { LedgerReason, Rarity } from "./generated/client";
+import { balanceWithin } from "./identity";
 import type { Transaction } from "./scoped";
 
 /**
@@ -81,16 +82,6 @@ async function lockUser(tx: Transaction, userId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE`;
 }
 
-async function balanceWithin(tx: Transaction, userId: string): Promise<number> {
-  const [row] = await tx.$queryRaw<{ balance: bigint | null }[]>`
-    SELECT sum(delta)::bigint AS balance
-    FROM "ledger_entry"
-    WHERE user_id = ${userId}
-  `;
-
-  return Number(row?.balance ?? 0);
-}
-
 export async function startFocusSession(
   tx: Transaction,
   userId: string,
@@ -125,6 +116,42 @@ export async function startFocusSession(
            now() + make_interval(mins => ${plannedMinutes}::int) AS earns_at
   `;
 
+  // Two tabs rendered with no session running both pass the check above:
+  // separate transactions, so neither sees the other's uncommitted insert.
+  // `focus_session_one_running_per_user` is what actually stops the second,
+  // and it stops it with a unique-violation, which would reach the browser as
+  // an unhandled rejection rather than as the sentence written above. So the
+  // index's refusal is translated into the same EconomyError the check raises.
+  try {
+    return await createRunningSession(tx, userId, plannedMinutes, stamps);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new EconomyError(
+        "SESSION_ALREADY_RUNNING",
+        "One session at a time."
+      );
+    }
+
+    throw error;
+  }
+}
+
+/** Prisma P2002, or the raw 23505 underneath it. */
+function isUniqueViolation(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const code = (error as { code?: unknown }).code;
+  return code === "P2002" || code === "23505";
+}
+
+function createRunningSession(
+  tx: Transaction,
+  userId: string,
+  plannedMinutes: number,
+  stamps: { earns_at: Date; started_at: Date }
+) {
   return tx.focusSession.create({
     data: {
       userId,
@@ -345,58 +372,87 @@ export async function openPacks(
     );
   }
 
-  const openings: { openingId: string; stickerIds: string[] }[] = [];
+  // Everything is drawn before anything is written. The draw is pure, and
+  // batching the writes one statement per table instead of two per card is
+  // what keeps a large purchase inside Prisma's transaction budget: the
+  // previous shape was 2 + 2 × cardCount sequential awaits per pack, so ten
+  // ten-card packs meant 220 round trips over a serverless socket and a
+  // P2028 "Transaction already closed" past the five-second default. This
+  // shape is a fixed handful of statements plus one upsert per *distinct*
+  // sticker, whatever the pack and card counts are.
+  const plan = Array.from({ length: packCount }, () =>
+    Array.from({ length: pack.cardCount }, (_unused, position) => ({
+      card: drawSticker(pack.stickers, random),
+      position,
+    }))
+  );
+
+  // Every opening of the same pack is identical, so which returned id belongs
+  // to which iteration does not matter — only that there are packCount of
+  // them, each with its own ledger row.
+  const created = await tx.packOpening.createManyAndReturn({
+    data: Array.from({ length: packCount }, () => ({
+      userId,
+      packId: pack.id,
+      paidCoins: pack.priceCoins,
+    })),
+    select: { id: true },
+  });
+
+  // One ledger row per opening, which is what the check constraint tying a
+  // PACK_PURCHASE to an opening requires. Debits are negative by constraint.
+  await tx.ledgerEntry.createMany({
+    data: created.map((opening) => ({
+      userId,
+      delta: -pack.priceCoins,
+      reason: "PACK_PURCHASE" as const,
+      packOpeningId: opening.id,
+    })),
+  });
+
+  const cards: {
+    openingId: string;
+    position: number;
+    stickerId: string;
+    userId: string;
+  }[] = [];
   const drawn: DrawnCard[] = [];
+  const increments = new Map<string, number>();
 
-  for (let packIndex = 0; packIndex < packCount; packIndex++) {
-    const opening = await tx.packOpening.create({
-      data: { userId, packId: pack.id, paidCoins: pack.priceCoins },
-      select: { id: true },
-    });
-
-    // One ledger row per opening, which is what the check constraint tying a
-    // PACK_PURCHASE to an opening requires. Debits are negative by constraint.
-    await tx.ledgerEntry.create({
-      data: {
-        userId,
-        delta: -pack.priceCoins,
-        reason: "PACK_PURCHASE",
-        packOpeningId: opening.id,
-      },
-    });
-
-    const stickerIds: string[] = [];
-
-    for (let position = 0; position < pack.cardCount; position++) {
-      const card = drawSticker(pack.stickers, random);
-      stickerIds.push(card.id);
-      drawn.push({
+  for (const [index, opening] of created.entries()) {
+    for (const { card, position } of plan[index] ?? []) {
+      cards.push({
         openingId: opening.id,
-        stickerId: card.id,
-        name: card.name,
-        rarity: card.rarity,
         position,
+        stickerId: card.id,
+        userId,
       });
-
-      // The draw is recorded, so an opening can be audited after the fact.
-      await tx.packOpeningCard.create({
-        data: {
-          openingId: opening.id,
-          userId,
-          stickerId: card.id,
-          position,
-        },
+      drawn.push({
+        name: card.name,
+        openingId: opening.id,
+        position,
+        rarity: card.rarity,
+        stickerId: card.id,
       });
-
-      await tx.userSticker.upsert({
-        where: { userId_stickerId: { userId, stickerId: card.id } },
-        create: { userId, stickerId: card.id, count: 1 },
-        update: { count: { increment: 1 } },
-      });
+      increments.set(card.id, (increments.get(card.id) ?? 0) + 1);
     }
-
-    openings.push({ openingId: opening.id, stickerIds });
   }
+
+  // The draw is recorded, so an opening can be audited after the fact.
+  await tx.packOpeningCard.createMany({ data: cards });
+
+  for (const [stickerId, count] of increments) {
+    await tx.userSticker.upsert({
+      where: { userId_stickerId: { userId, stickerId } },
+      create: { count, stickerId, userId },
+      update: { count: { increment: count } },
+    });
+  }
+
+  const openings = created.map((opening, index) => ({
+    openingId: opening.id,
+    stickerIds: (plan[index] ?? []).map(({ card }) => card.id),
+  }));
 
   return {
     spent: cost,

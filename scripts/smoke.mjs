@@ -5,13 +5,14 @@
  *
  * Deliberately needs no browser, no test account and no secret, so it can run
  * against the live domain from anywhere, including a CI job on a fork. What it
- * cannot do is sign in, so it checks the two things that are true without an
- * account and that are the ones that actually break on a first deploy:
+ * cannot do is sign in, so it checks the three things that are true without
+ * an account and that are the ones that actually break on a first deploy:
  *
- *   1. The app answers, and a protected route sends an anonymous visitor to
- *      sign in rather than returning a 500. A missing Clerk key looks exactly
- *      like this when it is right, and nothing like it when it is wrong.
- *   2. The API's health route reports that row-level security is in force for
+ *   1. The app answers at all.
+ *   2. A protected route sends an anonymous visitor to sign in rather than
+ *      returning a 500. A missing Clerk key looks exactly like this when it
+ *      is right, and nothing like it when it is wrong.
+ *   3. The API's health route reports that row-level security is in force for
  *      the connection the application is using. That is the misconfiguration
  *      no policy in the schema can defend against: with DATABASE_URL pointing
  *      at the migrate role, every policy is decoration and nothing says so.

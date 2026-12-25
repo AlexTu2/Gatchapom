@@ -95,7 +95,7 @@ export function FocusTimer({
   running: RunningSession | null;
   preferences: Preferences;
   completedSessions: number;
-  /** `Date.now()` as the server saw it when it rendered this page. */
+  /** Postgres `now()`, read in the transaction that fetched the session. */
   serverNow: number;
 }) {
   const router = useRouter();
@@ -259,9 +259,16 @@ export function FocusTimer({
         ? preferences.longBreakMinutes
         : preferences.shortBreakMinutes;
 
-    // `now`, not `Date.now()`, so the break runs on the same corrected clock
-    // as everything else here.
-    setRest({ kind, endsAt: now + minutes * 60 * SECOND });
+    // `Date.now() + skew.current`, not `now`: `now` is state captured when
+    // this handler was created, and Collect awaits a round trip before
+    // `beginBreak` runs, so the break would start short by that round trip.
+    // `skew` is a ref, so it reads current, and `Date.now()` is fresh — this
+    // is both corrected and not stale, which neither of the earlier versions
+    // was.
+    setRest({
+      kind,
+      endsAt: Date.now() + skew.current + minutes * 60 * SECOND,
+    });
   }
 
   return (

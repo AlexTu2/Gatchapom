@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Transaction } from "./identity";
-import { adoptIdentity, upsertUser } from "./identity";
+import { adoptIdentity, balanceWithin, upsertUser } from "./identity";
 import { database } from "./index";
 
 /**
@@ -21,6 +21,7 @@ import { database } from "./index";
 
 /** Re-exported so domain code can keep importing it from the module it uses. */
 export type { Transaction } from "./identity";
+export { balanceWithin, databaseNow } from "./identity";
 
 export function withUser<T>(
   userId: string,
@@ -46,13 +47,5 @@ export function ensureUser(
  * rather than merely intended.
  */
 export function balanceOf(userId: string): Promise<number> {
-  return withUser(userId, async (tx) => {
-    const [row] = await tx.$queryRaw<{ balance: bigint | null }[]>`
-      SELECT sum(delta)::bigint AS balance
-      FROM "ledger_entry"
-      WHERE user_id = ${userId}
-    `;
-
-    return Number(row?.balance ?? 0);
-  });
+  return withUser(userId, (tx) => balanceWithin(tx, userId));
 }

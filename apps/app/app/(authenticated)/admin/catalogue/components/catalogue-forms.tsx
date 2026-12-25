@@ -90,7 +90,7 @@ export function CatalogueForms({
             <Label htmlFor="pack-price">Price</Label>
             <Input
               id="pack-price"
-              min={0}
+              min={1}
               onChange={(event) =>
                 setPack((previous) => ({
                   ...previous,
@@ -105,6 +105,7 @@ export function CatalogueForms({
             <Label htmlFor="pack-cards">Cards</Label>
             <Input
               id="pack-cards"
+              max={10}
               min={1}
               onChange={(event) =>
                 setPack((previous) => ({

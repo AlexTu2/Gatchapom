@@ -2,7 +2,9 @@
 
 import { auth } from "@repo/auth/server";
 import { withUser } from "@repo/database/scoped";
+import { log } from "@repo/observability/log";
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { PREFERENCE_RANGES, type Preferences } from "@/app/lib/preferences";
 
 /**
@@ -44,21 +46,35 @@ export async function savePreferences(input: Preferences): Promise<Result> {
     }
   }
 
-  await withUser(userId, (tx) =>
-    tx.user.update({
-      where: { id: userId },
-      // Named one by one rather than spread, so a field added to the form
-      // cannot reach a column by accident. `role` is not grantable to this
-      // connection at all, which is the lock that does not depend on this.
-      data: {
-        workMinutes: input.workMinutes,
-        shortBreakMinutes: input.shortBreakMinutes,
-        longBreakMinutes: input.longBreakMinutes,
-        volume: input.volume,
-      },
-      select: { id: true },
-    })
-  );
+  try {
+    await withUser(userId, (tx) =>
+      tx.user.update({
+        where: { id: userId },
+        // Named one by one rather than spread, so a field added to the form
+        // cannot reach a column by accident. `role` is not grantable to this
+        // connection at all, which is the lock that does not depend on this.
+        data: {
+          workMinutes: input.workMinutes,
+          shortBreakMinutes: input.shortBreakMinutes,
+          longBreakMinutes: input.longBreakMinutes,
+          volume: input.volume,
+        },
+        select: { id: true },
+      })
+    );
+  } catch (error) {
+    unstable_rethrow(error);
+    // The caller awaits this result without a try, so a pool timeout or the
+    // `row_security_active` guard must arrive as a failure arm, not as an
+    // unhandled rejection.
+    log.error("savePreferences failed", { error, userId });
+
+    return {
+      ok: false,
+      code: "UNAVAILABLE",
+      message: "Something went wrong. Try again in a moment.",
+    };
+  }
 
   revalidatePath("/settings");
   revalidatePath("/focus");

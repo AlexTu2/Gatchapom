@@ -99,3 +99,36 @@ export function upsertUser(
     select: { id: true, role: true, displayName: true },
   });
 }
+
+/**
+ * The balance, inside a transaction that already has an identity.
+ *
+ * There is no balance column: the balance *is* `sum(delta)` over the ledger,
+ * which is why a wrong one cannot be written. It lives here rather than in
+ * economy.ts or scoped.ts because both need it and a page that reads several
+ * things at once should be able to get it without opening a second
+ * transaction.
+ */
+export async function balanceWithin(
+  tx: Transaction,
+  userId: string
+): Promise<number> {
+  const [row] = await tx.$queryRaw<{ balance: bigint | null }[]>`
+    SELECT sum(delta)::bigint AS balance
+    FROM "ledger_entry"
+    WHERE user_id = ${userId}
+  `;
+
+  return Number(row?.balance ?? 0);
+}
+
+/** `now()` as Postgres sees it — the clock that stamps and pays a session. */
+export async function databaseNow(tx: Transaction): Promise<Date> {
+  const [row] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+
+  if (!row) {
+    throw new Error("Postgres did not answer SELECT now().");
+  }
+
+  return row.now;
+}

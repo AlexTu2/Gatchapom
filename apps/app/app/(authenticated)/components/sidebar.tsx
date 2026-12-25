@@ -36,9 +36,13 @@ interface GlobalSidebarProperties {
 }
 
 /**
- * Six routes, which is all there is. next-forge ships a Platform/Projects
- * demo tree here; keeping placeholder links that go to "#" is worse than
- * having fewer of them.
+ * Six routes, plus the admin one for an admin. next-forge ships a
+ * Platform/Projects demo tree here; keeping placeholder links that go to "#"
+ * is worse than having fewer of them.
+ *
+ * Not everything that renders is listed: /search backs the header's search box
+ * rather than a nav item, and /webhooks is next-forge's Svix portal, which
+ * `notFound()`s without a Svix key and has no link on purpose.
  */
 const NAV = [
   { title: "Your desk", url: "/", icon: LayersIcon },
