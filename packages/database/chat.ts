@@ -83,21 +83,18 @@ export async function postMessage(
     }
   }
 
-  // The author's own row, which is the only account row this connection can
-  // read — and the reason the name is copied onto the message rather than
-  // joined for. See 20261226001500_message_author.
-  const author = await tx.user.findUnique({
-    where: { id: userId },
-    select: { displayName: true },
-  });
-
+  // `author_name` is not written here and is not grantable to this connection:
+  // `message_author_name_is_the_author`, a BEFORE INSERT trigger, copies it
+  // from the author's own row. It used to be set from a lookup right here,
+  // which the migration called unforgeable — and that was true of this
+  // function and not of the privilege, so a message could be signed with
+  // anyone's name. See 20261226030000_derive_the_economy.
   // A sticker message carries no body, which is what the CHECK constraint says
   // too — one or the other, so the UI never has to guess which to render.
   return tx.message.create({
     data: {
       roomId: room.id,
       userId,
-      authorName: author?.displayName ?? null,
       body: input.stickerId ? null : body,
       stickerId: input.stickerId ?? null,
     },

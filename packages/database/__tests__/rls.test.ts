@@ -39,7 +39,6 @@ const ROW_LEVEL_SECURITY_ERROR = /row-level security/i;
 const DENIED_OR_RLS_ERROR = /permission denied|row-level security/i;
 const ROLE_NOT_SELF_ASSIGNABLE_ERROR = /role is not self-assignable/i;
 const PERMISSION_DENIED_ERROR = /permission denied/i;
-const FOREIGN_KEY_ERROR = /violates foreign key constraint/i;
 const PREFERENCE_RANGE_ERROR = /user_timer_preferences_range/i;
 
 const USER_A = `user_a_${randomUUID()}`;
@@ -48,12 +47,25 @@ const USER_B = `user_b_${randomUUID()}`;
 const USER_ADMIN = `user_admin_${randomUUID()}`;
 /** Never given a row, so the insert policy can be tested on an absent user. */
 const USER_UNBORN = `user_unborn_${randomUUID()}`;
+/**
+ * Has a row and no sessions at all. The two "cannot start a session" tests
+ * need a user with no running session, or `focus_session_one_running_per_user`
+ * would refuse first and they would pass with the policy removed.
+ */
+const USER_FRESH = `user_fresh_${randomUUID()}`;
 
 /** A completed session of A's with no reward row yet, for the one legal insert. */
 let spareSession: string;
 /** B's unpaid session, for the test that A cannot name it in a row of their own. */
 let sessionOfB: string;
 let stickerOfCatalogue: string;
+/** A catalogue sticker nobody has drawn, for the forged-collection test. */
+let stickerNeverDrawn: string;
+/** A's running session, not yet due. */
+let runningTooEarly: string;
+/** B's running session, already past its deadline. */
+let runningDue: string;
+let packOfCatalogue: string;
 
 let admin: Client;
 let app: Client;
@@ -98,8 +110,9 @@ beforeAll(async () => {
   // Seed as the owner, which RLS does not restrict.
   await admin.query(
     `INSERT INTO "user" (id, role, updated_at)
-     VALUES ($1, 'MEMBER', now()), ($2, 'MEMBER', now()), ($3, 'MEMBER', now())`,
-    [USER_A, USER_B, USER_ADMIN]
+     VALUES ($1, 'MEMBER', now()), ($2, 'MEMBER', now()), ($3, 'MEMBER', now()),
+            ($4, 'MEMBER', now())`,
+    [USER_A, USER_B, USER_ADMIN, USER_FRESH]
   );
 
   // The owner promotes. Until the hardening migration this was impossible —
@@ -161,9 +174,32 @@ beforeAll(async () => {
   );
   spareSession = spare[0].id;
 
+  // One running session each: A's is not due yet, B's is. A partial unique
+  // index allows only one running session per user, which is why they are on
+  // different users rather than both on A.
+  const { rows: tooEarly } = await admin.query<{ id: string }>(
+    `INSERT INTO "focus_session"
+       (id, user_id, planned_minutes, started_at, earns_at, state)
+     VALUES ($1, $2, 10, now(), now() + interval '10 minutes', 'RUNNING')
+     RETURNING id`,
+    [randomUUID(), USER_A]
+  );
+  runningTooEarly = tooEarly[0].id;
+
+  const { rows: due } = await admin.query<{ id: string }>(
+    `INSERT INTO "focus_session"
+       (id, user_id, planned_minutes, started_at, earns_at, state)
+     VALUES ($1, $2, 10, now() - interval '11 minutes', now() - interval '1 minute', 'RUNNING')
+     RETURNING id`,
+    [randomUUID(), USER_B]
+  );
+  runningDue = due[0].id;
+
   // A catalogue row, so a forged collection entry has something to point at.
   const packId = randomUUID();
+  packOfCatalogue = packId;
   stickerOfCatalogue = randomUUID();
+  stickerNeverDrawn = randomUUID();
   await admin.query(
     `INSERT INTO "pack" (id, code, name, price_coins, card_count, updated_at)
      VALUES ($1, $2, 'Seed', 100, 1, now())`,
@@ -173,6 +209,11 @@ beforeAll(async () => {
     `INSERT INTO "sticker" (id, pack_id, code, name, rarity, weight, image_key, updated_at)
      VALUES ($1, $2, $3, 'Seed sticker', 'COMMON', 1, 'stickers/seed.png', now())`,
     [stickerOfCatalogue, packId, `seed_${stickerOfCatalogue.slice(0, 8)}`]
+  );
+  await admin.query(
+    `INSERT INTO "sticker" (id, pack_id, code, name, rarity, weight, image_key, updated_at)
+     VALUES ($1, $2, $3, 'Never drawn', 'LEGENDARY', 1, 'stickers/never.png', now())`,
+    [stickerNeverDrawn, packId, `seed_${stickerNeverDrawn.slice(0, 8)}`]
   );
 
   // One pack opening each, so the isolation assertion below covers openings
@@ -198,10 +239,10 @@ afterAll(async () => {
   await app?.end();
   if (admin) {
     await admin.query(`DELETE FROM "user" WHERE id = ANY($1)`, [
-      [USER_A, USER_B, USER_ADMIN, USER_UNBORN],
+      [USER_A, USER_B, USER_ADMIN, USER_UNBORN, USER_FRESH],
     ]);
-    await admin.query(`DELETE FROM "sticker" WHERE id = $1`, [
-      stickerOfCatalogue,
+    await admin.query(`DELETE FROM "sticker" WHERE id = ANY($1)`, [
+      [stickerOfCatalogue, stickerNeverDrawn],
     ]);
     await admin.query(
       `DELETE FROM "pack" WHERE id NOT IN (SELECT pack_id FROM "sticker")`
@@ -292,9 +333,9 @@ describe("reads are confined to the current identity", () => {
   });
 
   it("confines focus sessions, openings and drawn cards the same way", async () => {
-    // B was seeded two sessions, one opening and one drawn card; A has more of
-    // each. Counting with no WHERE clause is the point — the policy is what
-    // narrows the result.
+    // B was seeded two completed sessions plus one running one, one opening
+    // and one drawn card; A has more of each. Counting with no WHERE clause is
+    // the point — the policy is what narrows the result.
     const { rows } = await asUser<{
       sessions: string;
       openings: string;
@@ -306,7 +347,7 @@ describe("reads are confined to the current identity", () => {
               (SELECT count(*)::text FROM "pack_opening_card") AS cards`
     );
 
-    expect(rows[0]).toEqual({ sessions: "2", openings: "1", cards: "1" });
+    expect(rows[0]).toEqual({ sessions: "3", openings: "1", cards: "1" });
   });
 
   it("forgets the identity when the transaction ends", async () => {
@@ -371,11 +412,14 @@ describe("writes cannot cross a user boundary", () => {
     );
     expect(update.rowCount).toBe(0);
 
+    // Asserted as "none of them was abandoned" rather than "all of them are
+    // completed", because B also has a running session now and the claim under
+    // test is that A's statement touched nothing of B's.
     const { rows } = await admin.query<{ state: string }>(
       `SELECT state FROM "focus_session" WHERE user_id = $1`,
       [USER_B]
     );
-    expect(rows.every((row) => row.state === "COMPLETED")).toBe(true);
+    expect(rows.some((row) => row.state === "ABANDONED")).toBe(false);
   });
 
   it("cannot change a session's length or owner even on its own row", async () => {
@@ -412,19 +456,28 @@ describe("writes cannot cross a user boundary", () => {
   });
 
   it("cannot name another user's session as the cause of its own row", async () => {
-    // The insert policy checks the row's own user_id, which is the attacker's,
-    // so it passes. What stops this is the composite foreign key added by the
-    // hardening migration. Without it the row was accepted, and because the
+    // Two things refuse this now and it is worth being exact about which. The
+    // composite foreign key added by the hardening migration is the layer that
+    // cannot be forgotten: without it the row was accepted, and because the
     // one-row-per-session unique index is global it permanently consumed the
-    // slot the victim's own reward needed.
+    // slot the victim's own reward needed. Since 20261226030000 the insert
+    // policy also requires the named session to belong to the row's own user,
+    // so the policy is what answers first and the key never gets asked. The
+    // assertion is the refusal; the key's continued existence is checked
+    // separately below, because a policy is easier to drop than a constraint.
     await expect(
       asUser(
         USER_A,
         `INSERT INTO "ledger_entry" (user_id, delta, reason, focus_session_id)
-         VALUES ($1, 1, 'SESSION_REWARD', $2)`,
+         VALUES ($1, 10, 'SESSION_REWARD', $2)`,
         [USER_A, sessionOfB]
       )
-    ).rejects.toThrow(FOREIGN_KEY_ERROR);
+    ).rejects.toThrow(DENIED_OR_RLS_ERROR);
+
+    const { rows: constraints } = await admin.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint WHERE conname = 'ledger_entry_session_user_fk'`
+    );
+    expect(constraints).toHaveLength(1);
 
     // And the victim's slot is still free, so the server can still pay them.
     const { rows } = await admin.query<{ count: string }>(
@@ -649,5 +702,232 @@ describe("privilege cannot be self-granted", () => {
     expect(rows).toHaveLength(1);
 
     await admin.query(`DELETE FROM "pack" WHERE id = $1`, [packId]);
+  });
+});
+
+/**
+ * What the database derives for itself, rather than believing.
+ *
+ * Every policy here used to ask who owns a row and none asked whether the row
+ * is true, which an adversarial review turned into a four-billion-coin mint, a
+ * session whose deadline had already passed, a bonus reachable by setting a
+ * counter, and 99 of a LEGENDARY nobody had drawn. None of it was reachable
+ * from a browser — no server action takes an amount, a timestamp, a counter or
+ * a quantity — and all of it was reachable by anything holding the connection
+ * string. Each test here goes red if its rule is dropped.
+ */
+describe("the economy is derived, not asserted", () => {
+  it("cannot start a session that is already over", async () => {
+    await expect(
+      asUser(
+        USER_FRESH,
+        `INSERT INTO "focus_session" (id, user_id, planned_minutes, started_at, earns_at)
+         VALUES ($1, $2, 60, now() - interval '2 hours', now() - interval '1 hour')`,
+        [randomUUID(), USER_FRESH]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+  });
+
+  it("cannot start a session whose deadline disagrees with its length", async () => {
+    await expect(
+      asUser(
+        USER_FRESH,
+        `INSERT INTO "focus_session" (id, user_id, planned_minutes, started_at, earns_at)
+         VALUES ($1, $2, 10, now(), now() + interval '60 minutes')`,
+        [randomUUID(), USER_FRESH]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+  });
+
+  it("cannot finish a session before its time", async () => {
+    await expect(
+      asUser(
+        USER_A,
+        `UPDATE "focus_session"
+            SET state = 'COMPLETED', ended_at = now(), completion_number = 4
+          WHERE id = $1`,
+        [runningTooEarly]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+  });
+
+  it("cannot be paid for a session that is still running", async () => {
+    await expect(
+      asUser(
+        USER_A,
+        `INSERT INTO "ledger_entry" (user_id, delta, reason, focus_session_id)
+         VALUES ($1, 4, 'SESSION_REWARD', $2)`,
+        [USER_A, runningTooEarly]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+  });
+
+  it("cannot pay itself more than the session earned", async () => {
+    // 25 minutes earns 10. Two billion is the number the review actually
+    // inserted.
+    await expect(
+      asUser(
+        USER_A,
+        `INSERT INTO "ledger_entry" (user_id, delta, reason, focus_session_id)
+         VALUES ($1, 2000000000, 'SESSION_REWARD', $2)`,
+        [USER_A, spareSession]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+  });
+
+  it("cannot pay a bonus on a session that is not a fourth", async () => {
+    // spareSession is completion number 3.
+    await expect(
+      asUser(
+        USER_A,
+        `INSERT INTO "ledger_entry" (user_id, delta, reason, focus_session_id)
+         VALUES ($1, 50, 'STREAK_BONUS', $2)`,
+        [USER_A, spareSession]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+  });
+
+  it("cannot write the counter the bonus is keyed off", async () => {
+    await expect(
+      asUser(USER_A, `UPDATE "user" SET completed_sessions = 3 WHERE id = $1`, [
+        USER_A,
+      ])
+    ).rejects.toThrow(PERMISSION_DENIED_ERROR);
+  });
+
+  it("cannot put a sticker in its collection it has never drawn", async () => {
+    await expect(
+      asUser(
+        USER_A,
+        `INSERT INTO "user_sticker" (user_id, sticker_id, count) VALUES ($1, $2, 99)`,
+        [USER_A, stickerNeverDrawn]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+
+    // And not more of one it has drawn than it drew.
+    await expect(
+      asUser(
+        USER_A,
+        `INSERT INTO "user_sticker" (user_id, sticker_id, count) VALUES ($1, $2, 99)`,
+        [USER_A, stickerOfCatalogue]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+
+    // The one card it did draw, it may keep.
+    const kept = await asUser(
+      USER_A,
+      `INSERT INTO "user_sticker" (user_id, sticker_id, count) VALUES ($1, $2, 1)`,
+      [USER_A, stickerOfCatalogue]
+    );
+    expect(kept.rowCount).toBe(1);
+  });
+
+  it("cannot change which sticker a collection row is for", async () => {
+    // The same hole as the session cascade, one table over: sticker_id is in
+    // the key and message_sticker_is_owned_fk cascades on update, so this
+    // rewrote `message`, which this role cannot update at all.
+    await expect(
+      asUser(
+        USER_A,
+        `UPDATE "user_sticker" SET sticker_id = $1 WHERE user_id = $2`,
+        [stickerNeverDrawn, USER_A]
+      )
+    ).rejects.toThrow(PERMISSION_DENIED_ERROR);
+  });
+
+  it("cannot open a pack without paying what it costs", async () => {
+    await expect(
+      asUser(
+        USER_A,
+        `INSERT INTO "pack_opening" (id, user_id, pack_id, paid_coins)
+         VALUES ($1, $2, $3, 0)`,
+        [randomUUID(), USER_A, packOfCatalogue]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+  });
+
+  it("cannot sign a message with somebody else's name", async () => {
+    const { rows: room } = await admin.query<{ id: string }>(
+      `INSERT INTO "room" (id, slug, name)
+       VALUES ($1, $2, 'Seed room') RETURNING id`,
+      [randomUUID(), `seed_${randomUUID().slice(0, 8)}`]
+    );
+
+    await expect(
+      asUser(
+        USER_A,
+        `INSERT INTO "message" (id, room_id, user_id, body, author_name)
+         VALUES ($1, $2, $3, 'hello', 'Victor (admin)')`,
+        [randomUUID(), room[0].id, USER_A]
+      )
+    ).rejects.toThrow(PERMISSION_DENIED_ERROR);
+
+    // What the trigger writes instead is the author's own name.
+    await admin.query(`UPDATE "user" SET display_name = 'Ada' WHERE id = $1`, [
+      USER_A,
+    ]);
+    const messageId = randomUUID();
+    await asUser(
+      USER_A,
+      `INSERT INTO "message" (id, room_id, user_id, body)
+       VALUES ($1, $2, $3, 'hello')`,
+      [messageId, room[0].id, USER_A]
+    );
+
+    const { rows: written } = await admin.query<{ author_name: string }>(
+      `SELECT author_name FROM "message" WHERE id = $1`,
+      [messageId]
+    );
+    expect(written[0].author_name).toBe("Ada");
+  });
+
+  it("does not let even an admin write a room", async () => {
+    // room_write_admin was FOR ALL beside a grant of SELECT and nothing else,
+    // so no write ever reached it — a policy cannot grant a privilege the role
+    // does not hold. The policy is gone; rooms are seeded by the migrate role
+    // and nothing in the product creates one.
+    await expect(
+      asUser(
+        USER_ADMIN,
+        `INSERT INTO "room" (id, slug, name) VALUES ($1, $2, 'Lounge')`,
+        [randomUUID(), `lounge_${randomUUID().slice(0, 8)}`]
+      )
+    ).rejects.toThrow(PERMISSION_DENIED_ERROR);
+
+    const { rows } = await admin.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM pg_policies
+       WHERE tablename = 'room' AND policyname = 'room_write_admin'`
+    );
+    expect(rows[0].count).toBe("0");
+  });
+
+  it("completes a session only with the number it has actually earned", async () => {
+    // B has two completed sessions, so the next one is the third. This runs
+    // last because it is the one test here that changes state.
+    await expect(
+      asUser(
+        USER_B,
+        `UPDATE "focus_session"
+            SET state = 'COMPLETED', ended_at = now(), completion_number = 99
+          WHERE id = $1`,
+        [runningDue]
+      )
+    ).rejects.toThrow(ROW_LEVEL_SECURITY_ERROR);
+
+    const finished = await asUser(
+      USER_B,
+      `UPDATE "focus_session"
+          SET state = 'COMPLETED', ended_at = now(), completion_number = 3
+        WHERE id = $1`,
+      [runningDue]
+    );
+    expect(finished.rowCount).toBe(1);
+
+    // And the cached counter followed, without the application writing it.
+    const { rows } = await admin.query<{ completed_sessions: number }>(
+      `SELECT completed_sessions FROM "user" WHERE id = $1`,
+      [USER_B]
+    );
+    expect(rows[0].completed_sessions).toBe(3);
   });
 });

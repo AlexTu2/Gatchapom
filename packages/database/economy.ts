@@ -174,6 +174,13 @@ export async function abandonFocusSession(
   userId: string,
   sessionId: string
 ) {
+  // The same lock completeFocusSession and openPacks take, in the same order.
+  // Without it the two did not exclude each other, and an arranged collision
+  // produced a session both abandoned and paid: "Give up" in one tab and
+  // "Collect" in another, each returning success, the user told they earned
+  // nothing and credited anyway.
+  await lockUser(tx, userId);
+
   const session = await tx.focusSession.findFirst({
     where: { id: sessionId, userId },
     select: { state: true },
@@ -232,15 +239,18 @@ export async function completeFocusSession(
     );
   }
 
-  // The completion number comes from a counter the server maintains, so the
-  // bonus cannot be reached by editing a setting.
-  const user = await tx.user.update({
-    where: { id: userId },
-    data: { completedSessions: { increment: 1 } },
-    select: { completedSessions: true },
-  });
-
-  const completionNumber = user.completedSessions;
+  // Counted, not incremented. It used to come from user.completed_sessions,
+  // which was in the application role's UPDATE grant — so setting that column
+  // to 3 before every completion paid the 50-coin bonus every time, which is
+  // the same lever v1 had under a different name. The column is a cache kept
+  // by a trigger now, and `focus_session_update_own` requires this number to
+  // be exactly one more than the sessions already completed, so it is the
+  // database that decides it.
+  const completionNumber =
+    1 +
+    (await tx.focusSession.count({
+      where: { userId, state: "COMPLETED" },
+    }));
 
   await tx.focusSession.update({
     where: { id: sessionId },

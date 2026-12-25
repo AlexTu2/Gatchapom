@@ -102,17 +102,38 @@ Worth being exact about, because the two are easy to conflate:
 
 The **database** enforces who may see and write a row, that a user cannot
 promote themselves or be created as an admin, that the ledger is append-only,
-that a ledger row may only name a cause belonging to the same user, that a
-session's length, owner and clock cannot change once the row exists, that one
-session runs at a time, and that a session pays its reward and its bonus at most
-once each.
+that a ledger row may only name a cause belonging to the same user, that one
+session runs at a time, and that a session pays its reward and its bonus at
+most once each.
 
-The **server** — `packages/database/economy.ts`, and nothing else — decides the
-amounts, reads the clock, and draws the cards. A check constraint can say that
-an earning is positive; it cannot say it is the right number. So those three
-live in one module that takes no amount, no finish time and no drawn sticker
-from its caller, and the tests are what hold them. That is a smaller claim than
-"the schema enforces the economy", and it is the true one.
+Since `20261226030000_derive_the_economy` it also enforces the parts of the
+economy it can derive for itself. A session's `earns_at` must equal its
+`started_at` plus its length and its `started_at` must be now, so a deadline
+cannot be inserted in the past. A session may only be completed once its
+deadline has passed, with an `ended_at` of now, and with a completion number
+equal to one more than the sessions already completed — a number Postgres
+counts rather than one the caller supplies. An earning must name a *completed*
+session of the same user, and its amount must be the amount that session
+earns; a bonus must be fifty and must fall on a fourth. A pack opening must
+pay the pack's real price, a drawn card must be of a sticker in that pack, and
+a collection entry may not exceed the cards actually drawn. The name on a
+message is written by a trigger from the author's own row, not by whoever
+inserts it.
+
+**What it still does not enforce is the draw.** The cards come from
+`crypto.randomInt` in Node, so the server decides which sticker a pack yields
+and no policy can check that decision — closing it would mean moving the draw
+into Postgres, which contradicts where the plan says it lives. What is bounded
+is the cost: getting a LEGENDARY now requires opening a pack that contains it
+and paying what that pack charges.
+
+None of this was ever reachable from a browser. No server action accepts an
+amount, a finish time, a completion counter, an author name or a quantity, and
+`economy.ts` is still the only module that decides the amounts. The difference
+is what happens if the application's connection string leaks or the server is
+compromised: before, that was an unlimited mint and a forged session clock,
+measured; now it is an attacker who can choose which card came out of a pack
+they paid full price for.
 
 ### Running it locally
 

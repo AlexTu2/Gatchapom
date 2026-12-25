@@ -74,6 +74,22 @@ export async function adoptIdentity(
  * is not in the application's UPDATE grant at all, so this could not promote
  * anyone even if it tried to.
  */
+/**
+ * `user_display_name_length` caps this at 200 and the message trigger copies
+ * it into `author_name`, which is capped at the same. Clerk promises nothing
+ * about the length of a first name, and an over-long one would have turned
+ * every message that user sent into a constraint violation.
+ */
+const DISPLAY_NAME_MAX = 200;
+
+function bounded(name: string | null | undefined): string | null {
+  if (name === null || name === undefined) {
+    return null;
+  }
+
+  return name.slice(0, DISPLAY_NAME_MAX);
+}
+
 export function upsertUser(
   tx: Transaction,
   userId: string,
@@ -83,7 +99,7 @@ export function upsertUser(
     where: { id: userId },
     create: {
       id: userId,
-      displayName: profile.displayName ?? null,
+      displayName: bounded(profile.displayName),
       avatarUrl: profile.avatarUrl ?? null,
     },
     // Only what was actually supplied, so a page that knows nothing about the
@@ -91,7 +107,7 @@ export function upsertUser(
     update: {
       ...(profile.displayName === undefined
         ? {}
-        : { displayName: profile.displayName }),
+        : { displayName: bounded(profile.displayName) }),
       ...(profile.avatarUrl === undefined
         ? {}
         : { avatarUrl: profile.avatarUrl }),
