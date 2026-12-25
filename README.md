@@ -337,6 +337,14 @@ no error.
 v1 is untouched. Promoting v2 to `gatchapom.com` means repointing
 `gatchapom-prod` the same way, and is a decision rather than a step.
 
+`gatchapom-prod` builds from the repository root with the Vite preset, and v2
+has no Vite app there, so every push to `v2` failed its preview with
+`vite: command not found`. The root `vercel.json` turns Git deployments off for
+the `v2` branch. Only `gatchapom-prod` reads that file; the two beta projects
+read the one in their own root directory. It does not cover `main`: merging v2
+there will make `gatchapom-prod` attempt a production build, which fails and
+leaves the last v1 deployment serving `gatchapom.com`.
+
 Both beta projects are deployed from a workstation, not from a push:
 
 ```bash
