@@ -73,6 +73,7 @@ const Focus = async () => {
                   plannedMinutes: running.plannedMinutes,
                 }
               }
+              serverNow={Date.now()}
             />
           </div>
           <div className="flex flex-col gap-4">

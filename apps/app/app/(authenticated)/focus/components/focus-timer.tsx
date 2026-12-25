@@ -90,23 +90,45 @@ export function FocusTimer({
   running,
   preferences,
   completedSessions,
+  serverNow,
 }: {
   running: RunningSession | null;
   preferences: Preferences;
   completedSessions: number;
+  /** `Date.now()` as the server saw it when it rendered this page. */
+  serverNow: number;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [now, setNow] = useState(() => Date.now());
+  // Seeded from the server's clock, not this machine's, so the first client
+  // render produces the same digits the server sent and there is nothing for
+  // React to patch.
+  const [now, setNow] = useState(serverNow);
   const [rest, setRest] = useState<Break | null>(null);
   const soundedFor = useRef<string | null>(null);
+  const skew = useRef(0);
+
+  // How far this browser's clock is from the one that decides whether a
+  // session has finished. Re-measured whenever the page is refreshed, which is
+  // what `router.refresh()` below causes.
+  //
+  // `serverNow` is from before the response travelled, so this runs the
+  // countdown a network round trip *behind* the server rather than ahead of
+  // it. That is the direction to err in: Collect becomes clickable a moment
+  // late instead of a moment early, and a session that looks finished is one
+  // the server agrees is finished. Previously a browser clock running fast
+  // enabled Collect early, and the server answered with an error.
+  useEffect(() => {
+    skew.current = serverNow - Date.now();
+    setNow(serverNow);
+  }, [serverNow]);
 
   useEffect(() => {
     if (!(running || rest)) {
       return;
     }
 
-    const tick = setInterval(() => setNow(Date.now()), SECOND);
+    const tick = setInterval(() => setNow(Date.now() + skew.current), SECOND);
     return () => clearInterval(tick);
   }, [running, rest]);
 
@@ -237,7 +259,9 @@ export function FocusTimer({
         ? preferences.longBreakMinutes
         : preferences.shortBreakMinutes;
 
-    setRest({ kind, endsAt: Date.now() + minutes * 60 * SECOND });
+    // `now`, not `Date.now()`, so the break runs on the same corrected clock
+    // as everything else here.
+    setRest({ kind, endsAt: now + minutes * 60 * SECOND });
   }
 
   return (
