@@ -332,11 +332,13 @@ no error.
 |---|---|---|
 | **v2, the app, live** | `gatchapom` | `https://www.gatchapom.com` (the apex redirects to it) |
 | v2, the API | `gatchapom-api` | `https://gatchapom-api.vercel.app` |
-| v1, archived | `gatchapom-prod` | its `*.vercel.app` URLs only |
+| v1, still public | `gatchapom-prod` | https://v1.gatchapom.com and https://gatchapom-prod.vercel.app |
 
-v1 was retired on 2026-12-25. Its source is kept on the `v1` branch, and `main`
-is v2. `gatchapom.com` and `www` moved to the `gatchapom` project rather than
-`gatchapom-prod` being repointed, so that project stays as v1's archive.
+v1 left `gatchapom.com` on 2026-12-25. Its source is kept on the `v1` branch,
+and `main` is v2. `gatchapom.com` and `www` moved to the `gatchapom` project
+rather than `gatchapom-prod` being repointed, so that project still serves v1.
+On 2026-12-26 it was given `v1.gatchapom.com` (a CNAME in Cloudflare) so v1
+stays reachable at a proper address.
 
 Production signs in through a Clerk *production* instance on `gatchapom.com`
 (`clerk.gatchapom.com` and `accounts.gatchapom.com`, with the mail records
