@@ -38,6 +38,15 @@ What the database held afterwards, which is the gate restated in rows:
 1. **A running app.** `E2E_BASE_URL` must point at one with a migrated, seeded
    database. There is deliberately no `webServer` in `playwright.config.ts`:
    the gate says "on the beta URL", so the server is somebody else's problem.
+
+   **Not `www.gatchapom.com`.** Since 2026-12-26 the live domain serves a build
+   that holds a `pk_live` key, and the two accounts below exist only on the
+   development instance, so a run there fails at sign-in for a reason that has
+   nothing to do with the app. Point it at a preview deployment, whose
+   environment still carries `pk_test`, or at a local `bun run start`. The last
+   full green run — 3 passed in 11.4 minutes — was against the preview Vercel
+   built from commit `891215d`.
+
    A local `bun run start` of `apps/app` is enough to run them. `next dev` is
    not: every page 500s with
 
@@ -137,20 +146,39 @@ this instance; if it starts to, the fix is `clerkSetup()` in a global setup plus
   ```
 
   The same `user_id in (…)` filter covers `focus_session`, `pack_opening`,
-  `user_sticker` and `message`; `pack_opening_card` hangs off `opening_id` and
-  has to go first. The per-run `pack` and `sticker` rows are not user-scoped,
-  so they go by code — `where code like 'e2e\_%'`, with the underscore
-  escaped, and **stickers before packs**, because `sticker_pack_id_fkey` is
-  `ON DELETE RESTRICT` and the other order fails with SQLSTATE 23001. Last,
-  `user.completed_sessions` has to be set back by hand.
+  `user_sticker` and `message`. **The order is forced by three RESTRICT
+  constraints, and getting it wrong aborts the whole transaction with SQLSTATE
+  23001:**
+
+  1. `pack_opening_card` — hangs off `opening_id`, and also points at
+     `sticker`.
+  2. `message` and `user_sticker` — both point at `sticker`.
+  3. `ledger_entry` — `ledger_entry_pack_opening_id_fkey` is RESTRICT, so the
+     ledger goes **before** `pack_opening`, not after it. This sentence used to
+     say otherwise and the transaction failed on 2026-12-26.
+  4. `pack_opening`, then `focus_session`.
+  5. `sticker`, then `pack` — the per-run rows are not user-scoped, so they go
+     by code, `where code like 'e2e\_%'` with the underscore escaped, and
+     **stickers before packs** because `sticker_pack_id_fkey` is RESTRICT too.
+
+  Last, `user.completed_sessions` has to be set back by hand.
 
   Done that way after the run above, the database is back to what `seed.ts`
-  leaves: 1 pack, 5 stickers, 1 room, the 2 accounts, and nothing else.
+  leaves: 1 pack, 5 stickers, 1 room, and nothing else — plus whatever real
+  accounts exist.
 
-  Unscoped deletes were safe while the database held nobody else — on
-  2026-12-25 `select id from "user"` returned exactly the two test accounts.
-  The moment a real person signs up to the beta they are not, and the
-  statement looks identical. Pack and sticker codes carry a per-run suffix so repeat runs do
+  **Scoping is no longer optional.** Unscoped deletes were safe only while the
+  database held nobody else, and that stopped being true on 2026-12-26, when a
+  real account signed up on the Clerk production instance. Read the ids first
+  and delete by the two literal test ids; a count check of "exactly 2 users"
+  is now wrong rather than safe.
+
+  **One database serves both environments.** The Vercel `DATABASE_URL` for
+  Preview and for Production both point at the Neon `main` branch, so a run
+  against a preview deployment writes into the live store. The rows above came
+  out of a preview run.
+
+  Pack and sticker codes carry a per-run suffix so repeat runs do
   not collide. The bonus lands on every fourth completion and the account's
   count carries across runs, so the earning assertion accepts 4 or 54 and
   nothing else.
