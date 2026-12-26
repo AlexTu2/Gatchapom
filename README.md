@@ -450,24 +450,24 @@ rather than quietly dropped.
 |---|---|
 | Customizable work/break cycles (default 25/5/15 minutes) | **Yes.** `/settings`. The defaults are the same. These decide what the Focus page suggests and nothing else — see the note below. |
 | Long break intervals after 4 cycles | **Yes.** The long break follows every fourth completion, and the count is the server's `completed_sessions`, not a setting. |
-| Visual and audio notifications | **Yes.** The countdown is the visual one. The audio is a sine tone generated in the browser at the chosen volume — original, so it needs nobody's licence. It is not v1's audio; see below. |
+| Visual and audio notifications | **Yes.** The countdown is the visual one. The audio is v1's alarm while you wear a 100Devs pack, and a sine tone generated in the browser on the plain theme, both at the chosen volume. |
 | Background timer tracking | **Yes, and more so.** The session lives in the database, so closing the tab does not pause it, lose it or let it finish early. v1 tracked it in the browser. |
-| Built-in YouTube player featuring ChrisPNugget's beats | **Blocked.** v1 credits a musician. Not shipped until they license it in writing. |
-| Leon's sound bites when unlocking certain stickers | **Blocked.** Same reason. |
+| Built-in YouTube player featuring ChrisPNugget's beats | **Yes, with the 100Devs theme.** The music button at the bottom right: the seven albums v1 queued, the Lofi stream and the one hosted track. It embeds the playlists and lets YouTube's player queue them, so unlike v1 it ships no API key. v1's "paste your own URL" is not carried over. |
+| Leon's sound bites when unlocking certain stickers | **Yes.** The same eight stickers play the same eight clips, one after another when a purchase draws several, and again when you click one in the store or your collection. `sticker.sound_key`. |
 
 ### Gacha store
 
 | v1 said | v2 |
 |---|---|
-| Earn Micro Leons through completed sessions | **Mechanics yes, name blocked.** Sessions pay by the minute with a bonus on every fourth. The currency is unnamed here: "Micro Leons" is v1's, and the v2 demo ships a neutral name. |
-| Buy and open sticker packs with animated experience | **Yes.** `/store`. The drawn cards reveal one after another. The draw itself is the server's, with `crypto.randomInt`, and every card is recorded. |
+| Earn Micro Leons through completed sessions | **Yes, with the 100Devs theme.** Sessions pay by the minute with a bonus on every fourth. The balance is headed "Micro Leons", with the icon, while you wear a 100Devs pack, and plain "Balance" otherwise: the name belongs to the theme, not to the ledger. |
+| Buy and open sticker packs with animated experience | **Yes.** `/store`. The drawn cards reveal one after another, with v1's confetti on a 100Devs pack. The draw itself is the server's, with `crypto.randomInt`, and every card is recorded. |
 | Track your collection progress | **Yes.** `/collection` shows how many stickers you hold, and how many distinct ones out of the whole catalogue — progress, not just a tally — plus the counts on the dashboard. |
 
 ### Sticker collections
 
 | v1 said | v2 |
 |---|---|
-| 100 Devs themed stickers (Twitch & Discord) | **Blocked, and no art ships yet.** v1's were contributed by the community. v2 seeds five original stickers, but they are names and rarities only: `sticker.image_key` is written by the admin form and read by nothing, no bytes are stored anywhere, and every sticker renders as its name. Art is a Phase 6 job. |
+| 100 Devs themed stickers (Twitch & Discord) | **Yes.** 113 of them in two packs, 18 Twitch and 95 Discord, with flat odds because v1 had no rarity. `microLeon.png` is the currency icon and is not rollable; in v1 a bad metadata row made it so. The five starter stickers still have no art and render as their names. Nobody's v1 collection is imported: v2 opened with no data. |
 | Use stickers in chat messages | **Yes.** `/rooms/commons`. A sticker has to be one you own, which a foreign key onto your collection enforces. |
 
 ### User features
@@ -486,16 +486,38 @@ presentation only. What a session actually runs for is
 its own clock, and when the bonus falls is `completed_sessions`, which only the
 server increments. Same feature, no longer a lever on the economy.
 
-## Art and sound
+## Themes, art and sound
 
-v1's sticker art, sound clips, music and currency name came from community
-contributors and a musician. None of it is licensed for v2, so none of it is
-here.
+v1 was one thing: 100Devs stickers, Leon Noel's sound bites, ChrisPNugget's
+music and a currency called Micro Leons. v2 first shipped without any of it,
+because none of it was licensed. On 2026-12-26 Alex decided to bring it over
+as it was in v1, which was already serving all of it publicly. It is still
+other people's work: the stickers are the 100Devs community's Twitch and
+Discord emotes, the voice is Leon's and the music is ChrisPNugget's.
 
-What is here in its place: a neutral currency name, and an end-of-cycle tone
-the browser generates, which is nobody's recording. What is *not* here is art
-of any kind. `sticker.image_key` is a storage key, the admin form writes it,
-and nothing reads it — there is no image component, no bucket and no bytes, so
-a sticker is its name and its rarity. Original placeholder art, and somewhere
-to serve it from, is work still to do; until then nothing in this repository
-displays a picture that would need anybody's permission.
+It came back as a *theme*, so that it is not the whole app:
+
+- **A pack names a theme.** `pack.theme` is a key into the list in
+  `apps/app/app/lib/themes.ts`, which says what a theme is: its label, what
+  the balance is headed and its icon, the alarm, whether a pull throws
+  confetti, and the music. The colours are the `[data-theme="…"]` rules at
+  the end of `apps/app/app/styles.css`. Several packs can share a theme, as
+  the two 100Devs packs do.
+- **A user wears a pack.** `user.current_pack_id`, null for the plain theme.
+  Opening a pack switches to it; `/settings` and the button on each pack in
+  `/store` switch without opening one. It is presentation only. The
+  collection shows every pack whatever is worn.
+- **Adding a theme later** is a new entry in `themes.ts`, its CSS rules, and
+  packs seeded with its key. A key the app does not know falls back to plain.
+
+The files are in `apps/app/public/packs/100devs`, and
+`sticker.image_key` / `sticker.sound_key` are paths under `public/`. A key
+that is not under `packs/` has no file behind it, which is the case for the
+five starter stickers, and renders as the sticker's name. The catalogue itself
+is seeded from `packages/database/prisma/catalogue/100devs.json`, which is
+metadata only: CI has no `export/` directory to read. The admin form still
+uploads nothing; a new pack's files are added to the repository.
+
+The `20261226060000_pack_themes` migration is additive, and it has to be
+applied **before** the code that reads it is deployed, because every signed-in
+page selects from `user`.

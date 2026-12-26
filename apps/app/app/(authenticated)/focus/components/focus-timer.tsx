@@ -49,7 +49,7 @@ interface Break {
 
 const SECOND = 1000;
 
-/** A plain sine tone, generated here. Original, and so needs nobody's licence. */
+/** A plain sine tone, generated here. What sounds when the theme has no alarm. */
 const TONE_HZ = 660;
 const TONE_SECONDS = 0.18;
 
