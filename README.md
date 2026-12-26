@@ -330,15 +330,25 @@ no error.
 
 | | Project | URL |
 |---|---|---|
-| v2 beta, the app | `gatchapom` | `https://gatchapom.vercel.app` |
-| v2 beta, the API | `gatchapom-api` | `https://gatchapom-api.vercel.app` |
-| **v1, still live** | `gatchapom-prod` | `gatchapom.com` |
+| **v2, the app, live** | `gatchapom` | `https://www.gatchapom.com` (the apex redirects to it) |
+| v2, the API | `gatchapom-api` | `https://gatchapom-api.vercel.app` |
+| v1, still public | `gatchapom-prod` | https://v1.gatchapom.com and https://gatchapom-prod.vercel.app |
 
-v1 is being retired. Its source is kept on the `v1` branch, and `main` becomes
-v2. The plan is to move `gatchapom.com` to the `gatchapom` project rather than
-to repoint `gatchapom-prod`, which stays as v1's archive. The domain has not
-moved yet: the beta runs on a Clerk development instance (see Deployment
-protection), and that cannot be opened to the public.
+v1 left `gatchapom.com` on 2026-12-25. Its source is kept on the `v1` branch,
+and `main` is v2. `gatchapom.com` and `www` moved to the `gatchapom` project
+rather than `gatchapom-prod` being repointed, so that project still serves v1.
+On 2026-12-26 it was given `v1.gatchapom.com` (a CNAME in Cloudflare) so v1
+stays reachable at a proper address.
+
+Production signs in through a Clerk *production* instance on `gatchapom.com`
+(`clerk.gatchapom.com` and `accounts.gatchapom.com`, with the mail records
+beside them, are CNAMEs in Cloudflare). Its keys only work on that domain, so
+sign-in fails on `gatchapom.vercel.app`; previews keep the development
+instance's keys. Google sign-in is off in production until it has its own
+OAuth client — the development instance borrows Clerk's shared one, which does
+not exist in production. Admin is a `role` on the `user` row, keyed by Clerk
+user id, and production ids are new: the first admin has to be promoted in SQL
+after signing in once.
 
 `gatchapom-prod` builds from the repository root with the Vite preset, and v2
 has no Vite app there, so every push to `v2` failed its preview with
@@ -348,19 +358,17 @@ any project that builds this tree from the repository root, which is only
 directory. The `v1` branch has no such setting, so `gatchapom-prod` still
 builds it.
 
-Both beta projects are deployed from a workstation, not from a push:
+`gatchapom` deploys production from a push to `main` and a preview from any
+other branch. `gatchapom-api` is still deployed from a workstation:
 
 ```bash
 VERCEL_ORG_ID=<team> VERCEL_PROJECT_ID=<project> vercel deploy --prod --yes
 ```
 
-`gatchapom-api` has no Git connection, because linking one through the API
-needs a GitHub login connection this account does not have, and `gatchapom`
-still has `main` as its production branch — so a push to `v2` builds a preview
-and nothing else. Connecting the API's repository and setting that branch to
-`v2` in the dashboard would make both automatic; neither is done. Until then
-the deployed source is a working tree, not a commit: the commit a deployment
-reports is only what HEAD happened to be when the upload started.
+It has no Git connection, because linking one through the API needs a GitHub
+login connection this account does not have. Until someone connects it in the
+dashboard its deployed source is a working tree, not a commit: the commit a
+deployment reports is only what HEAD happened to be when the upload started.
 
 ### What the CLI uploads, and why there is a .vercelignore
 
@@ -390,18 +398,26 @@ of the ones built from this machine exactly five still hold 148 leaked files
 each — `gatchapom` `dpl_F448XK6i…` and `dpl_6276txKM…`, `gatchapom-api`
 `dpl_2vdkYg5B…`, `dpl_DPvNd3td…` and `dpl_9oG9t2nm…`. The source is not served
 to the public: `/_src` on a deployment redirects to the Vercel dashboard, so
-the audience is whoever can sign in to the account. None of the five is the
-current production deployment any more; deleting them and rotating the
-`gatchapom_owner` password are both still outstanding.
+the audience is whoever can sign in to the account. All five have since been
+deleted, and the `gatchapom_owner` password was rotated on 2026-12-25, so the
+URL they carried no longer opens anything. Walked again that day, the only
+deployments left that were built from this machine are the two current
+production ones, and neither holds any of it.
 
 ### Deployment protection
 
-Vercel Authentication is on for `gatchapom`, on **every** URL it has. It was
-briefly scoped to "production deployment URLs and all previews", which sounds
-like the whole beta and is not: that setting leaves the project's own
-`gatchapom.vercel.app` alias open, so the beta was reachable by anyone.
+Vercel Authentication is on for `gatchapom` with "all except custom domains".
+Measured on 2026-12-25, that leaves `gatchapom.com`, `www.gatchapom.com` and
+the project's own `gatchapom.vercel.app` alias public, and walls every preview
+and every per-deployment URL. The alias serves the production build, whose
+Clerk keys only work on `gatchapom.com`, so nobody can sign in there.
+During the beta the wall covered **every** URL. Before
+that it was briefly scoped to "production deployment URLs and all previews",
+which sounds like the whole beta and is not: that setting leaves the project's
+own `gatchapom.vercel.app` alias open, so the beta was reachable by anyone.
 
-That mattered more than a public beta usually does. The instance is a Clerk
+That mattered more than a public beta usually does, and it is why previews stay
+walled. They run on a Clerk
 *development* instance with email-code sign-in enabled as a first factor, and
 on a development instance Clerk accepts the fixed code `424242` for any
 `+clerk_test` address without sending mail. The e2e admin account is
