@@ -1,0 +1,310 @@
+// Gatchapom v2 data layer.
+//
+// Two rules shape every model here, and both come from what v1 got wrong:
+//   1. Only server actions write. Every change to a wallet is a ledger row,
+//      never an update to a balance column — there is no balance column.
+//   2. The server owns the clock and the dice. A client may ask to start a
+//      session or open a pack; it may never say what the session earned or
+//      which stickers came out.
+//
+// relationMode is deliberately absent: Postgres enforces these foreign keys,
+// which is the point of moving off account preferences.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// People
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  MEMBER
+  ADMIN
+
+  @@map("user_role")
+}
+
+/// One row per Clerk user. `id` is the Clerk user id, so there is no second
+/// identity to keep in step.
+model User {
+  id          String   @id
+  role        UserRole @default(MEMBER)
+  displayName String?  @map("display_name")
+  avatarUrl   String?  @map("avatar_url")
+
+  /// Count of COMPLETED focus sessions, maintained by the server in the same
+  /// transaction that completes one. This is what the every-fourth bonus reads,
+  /// replacing v1's user-settable interval.
+  completedSessions Int @default(0) @map("completed_sessions")
+
+  /// Presentation only, every one of them. v1's equivalents decided what a
+  /// session paid; here the payout is computed from server constants and the
+  /// session's own stamped times, so a user may set these to anything the
+  /// range allows without earning a coin more.
+  ///
+  /// v1 kept these as JSON in `prefs.timerSettings` with work/shortBreak/
+  /// longBreak/longBreakInterval. The interval is gone on purpose: the bonus
+  /// now follows completedSessions, not a number the user picks.
+  workMinutes       Int @default(25) @map("work_minutes")
+  shortBreakMinutes Int @default(5) @map("short_break_minutes")
+  longBreakMinutes  Int @default(15) @map("long_break_minutes")
+
+  /// 0 to 100. v1 stored this as a string of 0.0 to 1.0 in account prefs.
+  volume Int @default(50)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  ledgerEntries LedgerEntry[]
+  focusSessions FocusSession[]
+  packOpenings  PackOpening[]
+  stickers      UserSticker[]
+  messages      Message[]
+
+  @@map("user")
+}
+
+// ---------------------------------------------------------------------------
+// Wallet: append-only ledger, no balance column anywhere
+// ---------------------------------------------------------------------------
+
+enum LedgerReason {
+  SESSION_REWARD
+  STREAK_BONUS
+  PACK_PURCHASE
+  ADMIN_ADJUSTMENT
+
+  @@map("ledger_reason")
+}
+
+/// Append-only. A balance is `sum(delta)` over a user's rows and is never
+/// stored. Rows are never updated or deleted in normal operation; a correction
+/// is another row with ADMIN_ADJUSTMENT.
+model LedgerEntry {
+  id     BigInt       @id @default(autoincrement())
+  userId String       @map("user_id")
+  delta  Int
+  reason LedgerReason
+
+  /// The thing that caused this entry. Exactly one is set, enforced by a check
+  /// constraint in the migration.
+  focusSessionId String? @map("focus_session_id")
+  packOpeningId  String? @map("pack_opening_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  focusSession FocusSession? @relation(fields: [focusSessionId], references: [id], onDelete: Restrict)
+  packOpening  PackOpening?  @relation(fields: [packOpeningId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@map("ledger_entry")
+}
+
+// ---------------------------------------------------------------------------
+// Focus sessions: the server stamps the start and the finish
+// ---------------------------------------------------------------------------
+
+enum FocusSessionState {
+  RUNNING
+  COMPLETED
+  ABANDONED
+
+  @@map("focus_session_state")
+}
+
+/// v1 let localStorage turn 25 minutes into 25 seconds. Here the server writes
+/// `startedAt` and `earnsAt`, and refuses to complete a session before
+/// `earnsAt` minus a small tolerance. The client's clock is never consulted.
+model FocusSession {
+  id             String @id @default(uuid())
+  userId         String @map("user_id")
+  plannedMinutes Int    @map("planned_minutes")
+
+  startedAt DateTime  @default(now()) @map("started_at")
+  /// The earliest moment this session may be completed for credit.
+  earnsAt   DateTime  @map("earns_at")
+  endedAt   DateTime? @map("ended_at")
+
+  state FocusSessionState @default(RUNNING)
+
+  /// Which completion this was for the user (1, 2, 3, ...). Set only when the
+  /// session completes; every fourth one carries the bonus.
+  completionNumber Int? @map("completion_number")
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerEntries LedgerEntry[]
+
+  @@index([userId, startedAt])
+  @@map("focus_session")
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue: packs and stickers. Public to read, admin to write.
+// ---------------------------------------------------------------------------
+
+enum Rarity {
+  COMMON
+  UNCOMMON
+  RARE
+  EPIC
+  LEGENDARY
+
+  @@map("rarity")
+}
+
+model Pack {
+  id         String  @id @default(uuid())
+  code       String  @unique
+  name       String
+  priceCoins Int     @map("price_coins")
+  cardCount  Int     @map("card_count")
+  active     Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  stickers Sticker[]
+  openings PackOpening[]
+
+  @@map("pack")
+}
+
+model Sticker {
+  id     String @id @default(uuid())
+  packId String @map("pack_id")
+
+  /// Stable, human-readable identity. v1 keyed a user's whole collection by the
+  /// sticker's *file name*, so renaming a file silently erased it from every
+  /// collection; here the collection points at `id` and this is only a label.
+  /// For anything carried over from v1 it holds the old fileName, which is what
+  /// a migration would map against.
+  code String @unique
+
+  name String
+
+  /// v1 had no rarity, tier or weight of any kind — every sticker in a pack was
+  /// equally likely. This axis is new, so there is no legacy data to preserve.
+  rarity Rarity @default(COMMON)
+
+  /// Relative draw weight within its pack. The server draws with
+  /// crypto.randomInt over the summed weights; the browser never rolls.
+  weight Int @default(1)
+
+  /// Key of the image in object storage. Not a URL: where the bytes live is a
+  /// deployment detail, and v1's art is not licensed for v2.
+  imageKey String  @map("image_key")
+  active   Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  pack     Pack              @relation(fields: [packId], references: [id], onDelete: Restrict)
+  cards    PackOpeningCard[]
+  owners   UserSticker[]
+  messages Message[]
+
+  @@index([packId, active])
+  @@map("sticker")
+}
+
+// ---------------------------------------------------------------------------
+// Openings: what the server drew, kept so a roll can be audited
+// ---------------------------------------------------------------------------
+
+model PackOpening {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  packId    String   @map("pack_id")
+  /// What the pack cost when it was opened; the catalogue price may change.
+  paidCoins Int      @map("paid_coins")
+  openedAt  DateTime @default(now()) @map("opened_at")
+
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pack          Pack              @relation(fields: [packId], references: [id], onDelete: Restrict)
+  cards         PackOpeningCard[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([userId, openedAt])
+  @@map("pack_opening")
+}
+
+/// One drawn sticker. `userId` is denormalised from the opening so the
+/// row-level-security policy is a column comparison rather than a subquery.
+model PackOpeningCard {
+  id        String @id @default(uuid())
+  openingId String @map("opening_id")
+  userId    String @map("user_id")
+  stickerId String @map("sticker_id")
+  position  Int
+
+  opening PackOpening @relation(fields: [openingId], references: [id], onDelete: Cascade)
+  sticker Sticker     @relation(fields: [stickerId], references: [id], onDelete: Restrict)
+
+  @@unique([openingId, position])
+  @@index([userId])
+  @@map("pack_opening_card")
+}
+
+/// A user's collection. Derived from openings, but kept as its own row so the
+/// store can answer "do I own this?" without an aggregate, and maintained in
+/// the same transaction that records the opening.
+model UserSticker {
+  userId       String   @map("user_id")
+  stickerId    String   @map("sticker_id")
+  count        Int      @default(1)
+  firstOwnedAt DateTime @default(now()) @map("first_owned_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sticker Sticker @relation(fields: [stickerId], references: [id], onDelete: Restrict)
+
+  @@id([userId, stickerId])
+  @@map("user_sticker")
+}
+
+// ---------------------------------------------------------------------------
+// Rooms and messages (Phase 4 uses these; the schema carries them from the
+// start so the policies are written once)
+// ---------------------------------------------------------------------------
+
+model Room {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  messages Message[]
+
+  @@map("room")
+}
+
+/// A chat message. A sticker may be attached, and the server checks the sender
+/// owns it — v1 would have let anyone send any sticker id.
+model Message {
+  id        String   @id @default(uuid())
+  roomId    String   @map("room_id")
+  userId    String   @map("user_id")
+  body      String?
+  stickerId String?  @map("sticker_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  /// The author's display name as it was when they wrote this. Denormalised
+  /// because `user_select_own` hides every account row but the reader's, so a
+  /// join for the name returns null for everybody else — which is every message
+  /// a room is there to show. It is also the right answer for chat: a name
+  /// changed later does not rewrite what was said under the old one.
+  authorName String? @map("author_name")
+
+  room    Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sticker Sticker? @relation(fields: [stickerId], references: [id], onDelete: Restrict)
+
+  @@index([roomId, createdAt])
+  @@map("message")
+}

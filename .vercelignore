@@ -1,0 +1,34 @@
+# The Vercel CLI does not read .gitignore. It applies its own built-in list
+# (.git, node_modules, .next, .vercel, .env.local, .env.*.local) and this file,
+# and nothing else. Every path in .gitignore that must not leave this machine
+# has to be repeated here, or `vercel deploy` uploads it from the working tree.
+#
+# It did. Deployments made on 2026-12-25 carried /export and
+# packages/database/.env to Vercel because this file did not exist.
+
+# Appwrite v1 export — 50 users' emails and argon2 password hashes.
+/export
+/export.prev-*
+
+# Playwright output. Traces record the two test accounts' session cookies.
+/test-results
+/playwright-report
+/blob-report
+/playwright/.cache
+
+# Every .env at any depth. The CLI drops `.env.local` and `.env.*.local` on its
+# own, which is why apps/app and apps/api were never uploaded, but it keeps a
+# bare `.env` — and packages/database/.env is the Neon owner connection string,
+# the one role that holds BYPASSRLS. The `.example` files are committed and
+# hold no values, so they are allowed back in.
+.env
+**/.env
+.env.local
+.env.*.local
+!.env.example
+!**/.env.example
+
+# Caches and machine-local state no build needs.
+.turbo
+.claude
+.git.bak

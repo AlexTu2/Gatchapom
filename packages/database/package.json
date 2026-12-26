@@ -1,0 +1,37 @@
+{
+  "name": "@repo/database",
+  "version": "0.0.0",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "scripts": {
+    "analyze": "prisma generate --no-hints --schema=./prisma/schema.prisma",
+    "build": "prisma generate --no-hints --schema=./prisma/schema.prisma",
+    "clean": "git clean -xdf .cache .turbo dist node_modules",
+    "typecheck": "tsc --noEmit --emitDeclarationOnly false",
+    "test:db": "vitest run --config vitest.config.mts",
+    "seed": "bun run prisma/seed.ts"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2",
+    "@prisma/adapter-neon": "7.4.2",
+    "@prisma/client": "7.4.2",
+    "@prisma/client-runtime-utils": "^7.4.2",
+    "@t3-oss/env-nextjs": "^0.13.10",
+    "server-only": "^0.0.1",
+    "undici": "^7.22.0",
+    "ws": "^8.19.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@prisma/adapter-pg": "7.4.2",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "25.3.5",
+    "@types/pg": "^8.15.6",
+    "@types/ws": "^8.18.1",
+    "bufferutil": "^4.1.0",
+    "dotenv": "^16.5.0",
+    "pg": "^8.16.3",
+    "prisma": "7.4.2",
+    "typescript": "^5.9.3"
+  }
+}

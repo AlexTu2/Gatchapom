@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-latest
+    env:
+      # Every next-forge integration key is optional and degrades gracefully, so
+      # the build needs no real credentials. These three are the only required
+      # ones, and nothing here connects to a database at build time.
+      DATABASE_URL: postgresql://user:password@localhost:5432/gatchapom
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NEXT_PUBLIC_WEB_URL: http://localhost:3001
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run check
+
+      # turbo's build task depends on test, so this runs vitest first.
+      - run: bun run build
+
+  row-level-security:
+    # Independent of "Check and build" on purpose: no `needs:`, so a lint
+    # failure cannot hide the isolation result and neither waits on the other.
+    # The job name is also separate because "Check and build" is the Phase 1
+    # gate, and renaming a required check silently stops it gating.
+    name: Row-level security
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        # Matches the major Neon gives a project created now, so the policies
+        # are proved against the version they will run on.
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gatchapom
+        ports:
+          - 5435:5432
+        # GitHub holds the steps until this reports healthy, so no sleep is
+        # needed. The host is given explicitly because the image runs a
+        # socket-only server while initdb finishes, and a bare pg_isready can
+        # report ready before anything is listening on TCP.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d gatchapom"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # The privileged role: it runs the migration, so it owns the tables and
+      # creates the unprivileged role the test actually connects as. Prisma 7
+      # reads this name from prisma.config.ts and has no --url flag, so the
+      # privileged URL has to be the one called DATABASE_URL.
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5435/gatchapom
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - run: bun install --frozen-lockfile
+
+      # Builds the whole schema from empty — tables, constraints, the
+      # application role, the grants and the policies. This is the phase gate.
+      - run: bun run migrate:deploy
+
+      # The starter catalogue. Not needed by the suites, which seed their own
+      # rows, but running it here is what proves the seed still applies against
+      # a schema that keeps changing.
+      - run: bun run seed
+
+      # Connects as gatchapom_app and proves a user cannot read or write
+      # another user's rows. The migration leaves that role with no password,
+      # so nothing secret belongs in this workflow: the test grants it a login
+      # with a password it generates per run and revokes afterwards. That is
+      # also why this job still works on pull requests from forks, which get no
+      # access to repository secrets.
+      - run: bun run test:db

@@ -1,0 +1,51 @@
+import "server-only";
+
+import type { Transaction } from "./identity";
+import { adoptIdentity, balanceWithin, upsertUser } from "./identity";
+import { database } from "./index";
+
+/**
+ * Every domain table carries row-level security, and the policies read the
+ * current identity from the `app.user_id` setting. A query that does not set it
+ * sees nothing at all — absence of an identity is never a wildcard. So this is
+ * the only sanctioned way for the application to touch user data.
+ *
+ * The identity is set with `set_config(..., true)`, which scopes it to the
+ * transaction rather than the session. That third argument is load-bearing:
+ * with a pooled connection a session-level setting would outlive the request
+ * and serve one user's rows to whoever got the connection next.
+ *
+ * This is an interactive transaction so that the `set_config` and the queries
+ * that follow are guaranteed the same connection.
+ */
+
+/** Re-exported so domain code can keep importing it from the module it uses. */
+export type { Transaction } from "./identity";
+export { balanceWithin, databaseNow } from "./identity";
+
+export function withUser<T>(
+  userId: string,
+  query: (tx: Transaction) => Promise<T>
+): Promise<T> {
+  return database.$transaction(async (tx) => {
+    await adoptIdentity(tx, userId);
+    return query(tx);
+  });
+}
+
+/** See `upsertUser`, which this is the scoped wrapper around. */
+export function ensureUser(
+  userId: string,
+  profile: { displayName?: string | null; avatarUrl?: string | null } = {}
+) {
+  return withUser(userId, (tx) => upsertUser(tx, userId, profile));
+}
+
+/**
+ * A balance is never stored. It is the sum of a user's ledger rows, which is
+ * what makes "only server actions write, and every change is a row" checkable
+ * rather than merely intended.
+ */
+export function balanceOf(userId: string): Promise<number> {
+  return withUser(userId, (tx) => balanceWithin(tx, userId));
+}
