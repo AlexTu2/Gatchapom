@@ -1,7 +1,9 @@
 import { auth } from "@repo/auth/server";
 import { balanceWithin, databaseNow, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
+import { currentTheme } from "@/app/lib/current-theme";
 import { requireUser } from "@/app/lib/current-user";
+import { CurrencyLabel } from "../components/currency";
 import { Header } from "../components/header";
 import { FocusTimer } from "./components/focus-timer";
 
@@ -61,6 +63,7 @@ const Focus = async () => {
 
   // The bonus lands on every fourth completion, counted by the server. With 3
   // finished the next one pays it; with 0 there are four to go.
+  const { theme } = await currentTheme();
   const untilBonus = 4 - (completed.completedSessions % 4);
 
   return (
@@ -70,6 +73,7 @@ const Focus = async () => {
         <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
           <div className="rounded-xl bg-muted/50 p-6">
             <FocusTimer
+              alarm={theme.alarm}
               completedSessions={completed.completedSessions}
               preferences={{
                 workMinutes: completed.workMinutes,
@@ -90,7 +94,9 @@ const Focus = async () => {
           </div>
           <div className="flex flex-col gap-4">
             <div className="rounded-xl bg-muted/50 p-6">
-              <p className="text-muted-foreground text-sm">Balance</p>
+              <p className="text-muted-foreground text-sm">
+                <CurrencyLabel theme={theme} />
+              </p>
               <p className="font-semibold text-3xl tabular-nums">{balance}</p>
             </div>
             <div className="rounded-xl bg-muted/50 p-6">

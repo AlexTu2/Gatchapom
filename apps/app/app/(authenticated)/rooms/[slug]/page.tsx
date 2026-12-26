@@ -25,9 +25,9 @@ const Room = async ({ params }: { params: Promise<{ slug: string }> }) => {
     return redirectToSignIn();
   }
 
-  let page: { owned: { count: number; id: string; name: string }[] } & Awaited<
-    ReturnType<typeof readRoom>
-  >;
+  let page: {
+    owned: { count: number; id: string; imageKey: string; name: string }[];
+  } & Awaited<ReturnType<typeof readRoom>>;
 
   try {
     // One transaction, not two. Both of these need the same identity and the
@@ -38,7 +38,10 @@ const Room = async ({ params }: { params: Promise<{ slug: string }> }) => {
       // Only what the sender owns, because that is all the server will accept.
       const owned = await tx.userSticker.findMany({
         orderBy: { count: "desc" },
-        select: { count: true, sticker: { select: { id: true, name: true } } },
+        select: {
+          count: true,
+          sticker: { select: { id: true, imageKey: true, name: true } },
+        },
       });
 
       return {
@@ -46,6 +49,7 @@ const Room = async ({ params }: { params: Promise<{ slug: string }> }) => {
         owned: owned.map((row) => ({
           count: row.count,
           id: row.sticker.id,
+          imageKey: row.sticker.imageKey,
           name: row.sticker.name,
         })),
       };

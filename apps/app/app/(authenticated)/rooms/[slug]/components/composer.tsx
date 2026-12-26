@@ -5,6 +5,8 @@ import { Input } from "@repo/design-system/components/ui/input";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { sendMessage } from "@/app/actions/chat";
+import { assetUrl } from "@/app/lib/themes";
+import { StickerArt } from "../../../components/sticker-art";
 
 /**
  * The sticker picker offers only what the sender owns, because that is all the
@@ -18,6 +20,7 @@ import { sendMessage } from "@/app/actions/chat";
 interface OwnedSticker {
   count: number;
   id: string;
+  imageKey: string;
   name: string;
 }
 
@@ -88,9 +91,18 @@ export function Composer({
               key={sticker.id}
               onClick={() => send({ stickerId: sticker.id })}
               size="sm"
+              title={sticker.name}
               variant="outline"
             >
-              {sticker.name}
+              {assetUrl(sticker.imageKey) ? (
+                <StickerArt
+                  image={assetUrl(sticker.imageKey)}
+                  name={sticker.name}
+                  size={24}
+                />
+              ) : (
+                sticker.name
+              )}
               {sticker.count > 1 && (
                 <span className="text-muted-foreground"> ×{sticker.count}</span>
               )}

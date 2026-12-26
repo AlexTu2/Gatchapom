@@ -4,7 +4,9 @@ import { Button } from "@repo/design-system/components/ui/button";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { readMessages, removeMessage } from "@/app/actions/chat";
+import { assetUrl } from "@/app/lib/themes";
 import { LocalTime } from "../../../components/local-time";
+import { StickerArt } from "../../../components/sticker-art";
 import { Composer } from "./composer";
 
 /**
@@ -27,13 +29,19 @@ export interface RoomMessage {
   body: null | string;
   createdAt: Date | string;
   id: string;
-  sticker: null | { id: string; name: string; rarity: string };
+  sticker: null | {
+    id: string;
+    imageKey: string;
+    name: string;
+    rarity: string;
+  };
   userId: string;
 }
 
 interface OwnedSticker {
   count: number;
   id: string;
+  imageKey: string;
   name: string;
 }
 
@@ -117,7 +125,14 @@ export function RoomChat({
                 </Button>
               )}
             </p>
-            {message.sticker ? (
+            {message.sticker && assetUrl(message.sticker.imageKey) && (
+              <StickerArt
+                image={assetUrl(message.sticker.imageKey)}
+                name={message.sticker.name}
+                size={72}
+              />
+            )}
+            {message.sticker && !assetUrl(message.sticker.imageKey) && (
               <p className="font-medium text-sm">
                 sent{" "}
                 <span className="rounded bg-background px-2 py-1">
@@ -127,9 +142,8 @@ export function RoomChat({
                   {message.sticker.rarity.toLowerCase()}
                 </span>
               </p>
-            ) : (
-              <p className="text-sm">{message.body}</p>
             )}
+            {message.sticker ? null : <p className="text-sm">{message.body}</p>}
           </div>
         ))}
       </div>

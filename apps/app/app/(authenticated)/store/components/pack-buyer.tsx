@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { buyPacks } from "@/app/actions/economy";
+import { playInTurn } from "@/app/lib/sound";
+import { StickerArt } from "../../components/sticker-art";
 
 /**
  * The browser asks for a number of packs and nothing else. It does not send a
@@ -18,9 +20,11 @@ import { buyPacks } from "@/app/actions/economy";
  */
 
 interface Drawn {
+  image: string | null;
   key: string;
   name: string;
   rarity: string;
+  sound: string | null;
 }
 
 interface Opened {
@@ -40,14 +44,37 @@ const RARITY_TONE: Record<string, string> = {
   LEGENDARY: "destructive",
 };
 
+/**
+ * v1's celebration: a burst sized by how many packs were opened. Loaded on
+ * demand, so a theme that throws none does not ship the library.
+ */
+async function celebrate(packCount: number): Promise<void> {
+  try {
+    const { default: confetti } = await import("canvas-confetti");
+    confetti({
+      disableForReducedMotion: true,
+      origin: { y: 0.6 },
+      particleCount: 100 * packCount,
+      spread: 70,
+    });
+  } catch {
+    // Decoration. The stickers are already in the collection.
+  }
+}
+
 export function PackBuyer({
   packId,
   priceCoins,
   balance,
+  confetti = false,
+  volume = 0,
 }: {
   packId: string;
   priceCoins: number;
   balance: number;
+  /** Whether this pack's theme throws confetti when it is opened. */
+  confetti?: boolean;
+  volume?: number;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -84,6 +111,15 @@ export function PackBuyer({
         if (result.ok) {
           setRevealed(0);
           setOpened(result.data);
+          // Sound bites one after another, as v1 played them, and only for
+          // the stickers that have one.
+          playInTurn(
+            result.data.drawn.flatMap((card) => card.sound ?? []),
+            volume
+          );
+          if (confetti) {
+            celebrate(count);
+          }
           // The action revalidates "/", not this page, so the balance above
           // the buttons would otherwise stay at its old value.
           router.refresh();
@@ -126,20 +162,38 @@ export function PackBuyer({
             Spent {opened.spent}, balance now {opened.balance}.
           </p>
           <div className="flex flex-wrap gap-2">
-            {opened.drawn.slice(0, revealed).map((card) => (
-              <Badge
-                className="fade-in zoom-in-95 animate-in"
-                key={card.key}
-                variant={
-                  (RARITY_TONE[card.rarity] ?? "secondary") as
-                    | "default"
-                    | "secondary"
-                    | "destructive"
-                }
-              >
-                {card.name} · {card.rarity.toLowerCase()}
-              </Badge>
-            ))}
+            {opened.drawn.slice(0, revealed).map((card) =>
+              card.image ? (
+                <div
+                  className="fade-in zoom-in-95 flex w-24 animate-in flex-col items-center gap-1 rounded-lg border p-2"
+                  key={card.key}
+                >
+                  <StickerArt
+                    image={card.image}
+                    name={card.name}
+                    size={64}
+                    sound={card.sound}
+                    volume={volume}
+                  />
+                  <span className="w-full truncate text-center text-xs">
+                    {card.name}
+                  </span>
+                </div>
+              ) : (
+                <Badge
+                  className="fade-in zoom-in-95 animate-in"
+                  key={card.key}
+                  variant={
+                    (RARITY_TONE[card.rarity] ?? "secondary") as
+                      | "default"
+                      | "secondary"
+                      | "destructive"
+                  }
+                >
+                  {card.name} · {card.rarity.toLowerCase()}
+                </Badge>
+              )
+            )}
           </div>
           {revealed < opened.drawn.length && (
             <p className="text-muted-foreground text-sm">Opening…</p>

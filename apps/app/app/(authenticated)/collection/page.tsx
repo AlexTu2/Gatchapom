@@ -1,8 +1,11 @@
 import { auth } from "@repo/auth/server";
 import { withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
+import { currentTheme } from "@/app/lib/current-theme";
 import { requireUser } from "@/app/lib/current-user";
+import { assetUrl } from "@/app/lib/themes";
 import { Header } from "../components/header";
+import { StickerArt } from "../components/sticker-art";
 
 export const metadata: Metadata = {
   title: "Collection",
@@ -31,8 +34,10 @@ const Collection = async () => {
         sticker: {
           select: {
             id: true,
+            imageKey: true,
             name: true,
             rarity: true,
+            soundKey: true,
             pack: { select: { name: true } },
           },
         },
@@ -42,6 +47,7 @@ const Collection = async () => {
   }));
 
   const total = owned.reduce((sum, row) => sum + row.count, 0);
+  const { volume } = await currentTheme();
 
   return (
     <>
@@ -78,7 +84,16 @@ const Collection = async () => {
                 className="flex items-center justify-between gap-4 rounded-lg border p-4"
                 key={row.sticker.id}
               >
-                <div>
+                {assetUrl(row.sticker.imageKey) && (
+                  <StickerArt
+                    image={assetUrl(row.sticker.imageKey)}
+                    name={row.sticker.name}
+                    size={56}
+                    sound={assetUrl(row.sticker.soundKey)}
+                    volume={volume}
+                  />
+                )}
+                <div className="min-w-0 flex-1">
                   <p className="font-medium">{row.sticker.name}</p>
                   <p className="text-muted-foreground text-xs">
                     {row.sticker.rarity.toLowerCase()} · {row.sticker.pack.name}

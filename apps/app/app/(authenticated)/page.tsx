@@ -3,9 +3,11 @@ import { balanceWithin, withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { currentTheme } from "@/app/lib/current-theme";
 import { requireUser } from "@/app/lib/current-user";
 import { env } from "@/env";
 import { AvatarStack } from "./components/avatar-stack";
+import { CurrencyLabel } from "./components/currency";
 import { Cursors } from "./components/cursors";
 import { Header } from "./components/header";
 import { LocalTime } from "./components/local-time";
@@ -59,6 +61,7 @@ const App = async () => {
     })
   );
 
+  const { theme } = await currentTheme();
   const distinctStickers = collection._count.stickerId;
   const totalStickers = collection._sum.count ?? 0;
 
@@ -75,7 +78,9 @@ const App = async () => {
       <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
         <div className="grid auto-rows-min gap-4 md:grid-cols-3">
           <div className="rounded-xl bg-muted/50 p-6">
-            <p className="text-muted-foreground text-sm">Balance</p>
+            <p className="text-muted-foreground text-sm">
+              <CurrencyLabel theme={theme} />
+            </p>
             <p className="font-semibold text-3xl tabular-nums">{balance}</p>
             <p className="text-muted-foreground text-xs">
               summed from the ledger, never stored
