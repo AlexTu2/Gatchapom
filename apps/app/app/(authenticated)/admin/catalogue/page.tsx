@@ -86,10 +86,11 @@ const AdminCatalogue = async () => {
         </div>
 
         <p className="text-muted-foreground text-xs">
-          No image bytes go anywhere from here. <code>imageKey</code> is a
-          storage key and no object storage is wired up, so a pack created here
-          has rows and no pictures. Whatever ships publicly still has to clear
-          the licensing note in the README first.
+          No image bytes go anywhere from here. <code>imageKey</code> is a path
+          under the app&apos;s <code>public/</code> directory, so a pack created
+          here has rows and no pictures until its files are added to the
+          repository under <code>packs/</code>. Until then each sticker shows as
+          its name.
         </p>
       </div>
     </>

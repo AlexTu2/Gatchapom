@@ -1,0 +1,582 @@
+{
+  "theme": "100devs",
+  "packs": [
+    {
+      "code": "100devs_twitch",
+      "name": "100Devs Twitch",
+      "stickers": [
+        {
+          "code": "learnw11job.png",
+          "name": "learnw11job",
+          "sound": null
+        },
+        {
+          "code": "learnw1Bob.png",
+          "name": "learnw1Bob",
+          "sound": null
+        },
+        {
+          "code": "learnw1Edu.png",
+          "name": "learnw1Edu",
+          "sound": null
+        },
+        {
+          "code": "learnw1End.png",
+          "name": "learnw1End",
+          "sound": null
+        },
+        {
+          "code": "learnw1First.png",
+          "name": "learnw1First",
+          "sound": "first_try"
+        },
+        {
+          "code": "learnw1Free.png",
+          "name": "learnw1Free",
+          "sound": null
+        },
+        {
+          "code": "learnw1Getgot.png",
+          "name": "learnw1Getgot",
+          "sound": "big_eyyy"
+        },
+        {
+          "code": "learnw1Goget.png",
+          "name": "learnw1Goget",
+          "sound": "lets_go"
+        },
+        {
+          "code": "learnw1Hypebob.png",
+          "name": "learnw1Hypebob",
+          "sound": null
+        },
+        {
+          "code": "learnw1Hypeleon.png",
+          "name": "learnw1Hypeleon",
+          "sound": "boats_and_logs"
+        },
+        {
+          "code": "learnw1John.png",
+          "name": "learnw1John",
+          "sound": null
+        },
+        {
+          "code": "learnw1Leon.png",
+          "name": "learnw1Leon",
+          "sound": null
+        },
+        {
+          "code": "learnw1Nuns.png",
+          "name": "learnw1Nuns",
+          "sound": "what"
+        },
+        {
+          "code": "learnw1Should.png",
+          "name": "learnw1Should",
+          "sound": null
+        },
+        {
+          "code": "learnw1Smile.png",
+          "name": "learnw1Smile",
+          "sound": "small_eyyy"
+        },
+        {
+          "code": "learnw1Spicy.png",
+          "name": "learnw1Spicy",
+          "sound": "thats_wild"
+        },
+        {
+          "code": "learnw1Wedont.png",
+          "name": "learnw1Wedont",
+          "sound": null
+        },
+        {
+          "code": "learnw1Wink.png",
+          "name": "learnw1Wink",
+          "sound": "yuh"
+        }
+      ]
+    },
+    {
+      "code": "100devs_discord",
+      "name": "100Devs Discord",
+      "stickers": [
+        {
+          "code": "4ball.png",
+          "name": "4ball",
+          "sound": null
+        },
+        {
+          "code": "90.png",
+          "name": "90",
+          "sound": null
+        },
+        {
+          "code": "agree.png",
+          "name": "agree",
+          "sound": null
+        },
+        {
+          "code": "angrypanda.png",
+          "name": "angrypanda",
+          "sound": null
+        },
+        {
+          "code": "animecry.png",
+          "name": "animecry",
+          "sound": null
+        },
+        {
+          "code": "anothaone.png",
+          "name": "anothaone",
+          "sound": null
+        },
+        {
+          "code": "basura.png",
+          "name": "basura",
+          "sound": null
+        },
+        {
+          "code": "bigfacts.png",
+          "name": "bigfacts",
+          "sound": null
+        },
+        {
+          "code": "bigsad.png",
+          "name": "bigsad",
+          "sound": null
+        },
+        {
+          "code": "bigthanks.png",
+          "name": "bigthanks",
+          "sound": null
+        },
+        {
+          "code": "black_panther.png",
+          "name": "black_panther",
+          "sound": null
+        },
+        {
+          "code": "black_power_fist.png",
+          "name": "black_power_fist",
+          "sound": null
+        },
+        {
+          "code": "blm.png",
+          "name": "blm",
+          "sound": null
+        },
+        {
+          "code": "blobangry.png",
+          "name": "blobangry",
+          "sound": null
+        },
+        {
+          "code": "blobastonished.png",
+          "name": "blobastonished",
+          "sound": null
+        },
+        {
+          "code": "blobderpy.png",
+          "name": "blobderpy",
+          "sound": null
+        },
+        {
+          "code": "bloblove.png",
+          "name": "bloblove",
+          "sound": null
+        },
+        {
+          "code": "blobno.png",
+          "name": "blobno",
+          "sound": null
+        },
+        {
+          "code": "blobsad.png",
+          "name": "blobsad",
+          "sound": null
+        },
+        {
+          "code": "blobyes.png",
+          "name": "blobyes",
+          "sound": null
+        },
+        {
+          "code": "bmo.png",
+          "name": "bmo",
+          "sound": null
+        },
+        {
+          "code": "bob.png",
+          "name": "bob",
+          "sound": null
+        },
+        {
+          "code": "bruh.png",
+          "name": "bruh",
+          "sound": null
+        },
+        {
+          "code": "catconfused.png",
+          "name": "catconfused",
+          "sound": null
+        },
+        {
+          "code": "chancla.png",
+          "name": "chancla",
+          "sound": null
+        },
+        {
+          "code": "charizard.png",
+          "name": "charizard",
+          "sound": null
+        },
+        {
+          "code": "charmander.png",
+          "name": "charmander",
+          "sound": null
+        },
+        {
+          "code": "chingona.png",
+          "name": "chingona",
+          "sound": null
+        },
+        {
+          "code": "coding.png",
+          "name": "coding",
+          "sound": null
+        },
+        {
+          "code": "confused.png",
+          "name": "confused",
+          "sound": null
+        },
+        {
+          "code": "crycat.png",
+          "name": "crycat",
+          "sound": null
+        },
+        {
+          "code": "crying.png",
+          "name": "crying",
+          "sound": null
+        },
+        {
+          "code": "cryingface.png",
+          "name": "cryingface",
+          "sound": null
+        },
+        {
+          "code": "css.png",
+          "name": "css",
+          "sound": null
+        },
+        {
+          "code": "dab.png",
+          "name": "dab",
+          "sound": null
+        },
+        {
+          "code": "dafuq.png",
+          "name": "dafuq",
+          "sound": null
+        },
+        {
+          "code": "delthelegend.png",
+          "name": "delthelegend",
+          "sound": null
+        },
+        {
+          "code": "DETROIT.png",
+          "name": "DETROIT",
+          "sound": null
+        },
+        {
+          "code": "df.png",
+          "name": "df",
+          "sound": null
+        },
+        {
+          "code": "ditto.png",
+          "name": "ditto",
+          "sound": null
+        },
+        {
+          "code": "doge.png",
+          "name": "doge",
+          "sound": null
+        },
+        {
+          "code": "fry.png",
+          "name": "fry",
+          "sound": null
+        },
+        {
+          "code": "gg.png",
+          "name": "gg",
+          "sound": null
+        },
+        {
+          "code": "goodvibesonly.png",
+          "name": "goodvibesonly",
+          "sound": null
+        },
+        {
+          "code": "hearteyesob.png",
+          "name": "hearteyesob",
+          "sound": null
+        },
+        {
+          "code": "help.png",
+          "name": "help",
+          "sound": null
+        },
+        {
+          "code": "HTML.png",
+          "name": "HTML",
+          "sound": null
+        },
+        {
+          "code": "iconic.png",
+          "name": "iconic",
+          "sound": null
+        },
+        {
+          "code": "igotchu.png",
+          "name": "igotchu",
+          "sound": null
+        },
+        {
+          "code": "imcoolbutsendhelp.png",
+          "name": "imcoolbutsendhelp",
+          "sound": null
+        },
+        {
+          "code": "internetproblems.png",
+          "name": "internetproblems",
+          "sound": null
+        },
+        {
+          "code": "iseewhatudidthere.png",
+          "name": "iseewhatudidthere",
+          "sound": null
+        },
+        {
+          "code": "javascript.png",
+          "name": "javascript",
+          "sound": null
+        },
+        {
+          "code": "lazycat.png",
+          "name": "lazycat",
+          "sound": null
+        },
+        {
+          "code": "leah.png",
+          "name": "leah",
+          "sound": null
+        },
+        {
+          "code": "learnwleon.png",
+          "name": "learnwleon",
+          "sound": null
+        },
+        {
+          "code": "leoncoin.png",
+          "name": "leoncoin",
+          "sound": null
+        },
+        {
+          "code": "lie.png",
+          "name": "lie",
+          "sound": null
+        },
+        {
+          "code": "lmao.png",
+          "name": "lmao",
+          "sound": null
+        },
+        {
+          "code": "lol.png",
+          "name": "lol",
+          "sound": null
+        },
+        {
+          "code": "lolsob.png",
+          "name": "lolsob",
+          "sound": null
+        },
+        {
+          "code": "madeleine.png",
+          "name": "madeleine",
+          "sound": null
+        },
+        {
+          "code": "madeulook.png",
+          "name": "madeulook",
+          "sound": null
+        },
+        {
+          "code": "mango.png",
+          "name": "mango",
+          "sound": null
+        },
+        {
+          "code": "mariomushroom.png",
+          "name": "mariomushroom",
+          "sound": null
+        },
+        {
+          "code": "mayanwolfe.png",
+          "name": "mayanwolfe",
+          "sound": null
+        },
+        {
+          "code": "meowcoffee.png",
+          "name": "meowcoffee",
+          "sound": null
+        },
+        {
+          "code": "meowcookie.png",
+          "name": "meowcookie",
+          "sound": null
+        },
+        {
+          "code": "meowshocked.png",
+          "name": "meowshocked",
+          "sound": null
+        },
+        {
+          "code": "MongoDB.png",
+          "name": "MongoDB",
+          "sound": null
+        },
+        {
+          "code": "nice.png",
+          "name": "nice",
+          "sound": null
+        },
+        {
+          "code": "no.png",
+          "name": "no",
+          "sound": null
+        },
+        {
+          "code": "node.png",
+          "name": "node",
+          "sound": null
+        },
+        {
+          "code": "notbad.png",
+          "name": "notbad",
+          "sound": null
+        },
+        {
+          "code": "notlikethis.png",
+          "name": "notlikethis",
+          "sound": null
+        },
+        {
+          "code": "nuns.png",
+          "name": "nuns",
+          "sound": null
+        },
+        {
+          "code": "ok.png",
+          "name": "ok",
+          "sound": null
+        },
+        {
+          "code": "platanopower.png",
+          "name": "platanopower",
+          "sound": null
+        },
+        {
+          "code": "pokemonmasterleonnoel.png",
+          "name": "pokemonmasterleonnoel",
+          "sound": null
+        },
+        {
+          "code": "ralphwelcome.png",
+          "name": "ralphwelcome",
+          "sound": null
+        },
+        {
+          "code": "react.png",
+          "name": "react",
+          "sound": null
+        },
+        {
+          "code": "resilient.png",
+          "name": "resilient",
+          "sound": null
+        },
+        {
+          "code": "rufio.png",
+          "name": "rufio",
+          "sound": null
+        },
+        {
+          "code": "same1.png",
+          "name": "same1",
+          "sound": null
+        },
+        {
+          "code": "same2.png",
+          "name": "same2",
+          "sound": null
+        },
+        {
+          "code": "squirtle.png",
+          "name": "squirtle",
+          "sound": null
+        },
+        {
+          "code": "stressed.png",
+          "name": "stressed",
+          "sound": null
+        },
+        {
+          "code": "surprisedpikachu.png",
+          "name": "surprisedpikachu",
+          "sound": null
+        },
+        {
+          "code": "themachine.png",
+          "name": "themachine",
+          "sound": null
+        },
+        {
+          "code": "this.png",
+          "name": "this",
+          "sound": null
+        },
+        {
+          "code": "truth.png",
+          "name": "truth",
+          "sound": null
+        },
+        {
+          "code": "washyourhands.png",
+          "name": "washyourhands",
+          "sound": null
+        },
+        {
+          "code": "word.png",
+          "name": "word",
+          "sound": null
+        },
+        {
+          "code": "yas.png",
+          "name": "yas",
+          "sound": null
+        },
+        {
+          "code": "zero.png",
+          "name": "zero",
+          "sound": null
+        }
+      ]
+    }
+  ]
+}

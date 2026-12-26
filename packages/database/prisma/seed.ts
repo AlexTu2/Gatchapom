@@ -8,15 +8,32 @@
  * Idempotent by `code`, which is why every model in this schema has one. Run it
  * twice and the second run changes nothing.
  *
- * The art is original placeholder art and the currency has a neutral name.
- * v1's stickers were contributed by the community, its sound bites and music
- * belong to the people who made them, and none of that has been licensed for
- * v2 — so none of it ships here. `imageKey` is a storage key and not a URL,
- * because where the bytes live is a deployment detail; nothing reads it yet.
+ * Two things are seeded. The starter pack is v2's own: five stickers with no
+ * art, on the plain theme. The 100Devs packs are v1's catalogue — the Twitch
+ * and Discord stickers, with the eight that play one of Leon's sound bites —
+ * read from `catalogue/100devs.json`, which is the metadata only. The images
+ * and sounds are files in `apps/app/public/packs/100devs`.
+ *
+ * v1's art, sound bites, music and the name "Micro Leons" came from the 100Devs
+ * community, Leon Noel and ChrisPNugget. v2 first shipped without them because
+ * none of it was licensed; Alex decided on 2026-12-26 to bring them over as
+ * they were in v1, which was already serving them publicly.
  */
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Rarity } from "../generated/client";
+import hundredDevs from "./catalogue/100devs.json" with { type: "json" };
+
+/** Where the app serves a themed pack's files from, relative to its root. */
+const HUNDRED_DEVS_ROOT = "packs/100devs";
+
+/**
+ * The same price as the starter pack, not v1's 100. v1 handed every new account
+ * 1000 Micro Leons and paid a flat 10 a session; v2 gives nothing at sign-up
+ * and pays by the minute, so 100 here would be ten sessions a sticker for a
+ * catalogue of 113.
+ */
+const HUNDRED_DEVS_PRICE = 40;
 
 const PACK = {
   code: "starter",
@@ -90,6 +107,49 @@ async function main(): Promise<void> {
       });
     }
 
+    // v1 had no rarity: every sticker in a pack was equally likely. Kept that
+    // way, so every one is COMMON at weight 1 and the published odds are flat.
+    let carriedOver = 0;
+
+    for (const source of hundredDevs.packs) {
+      const themed = await prisma.pack.upsert({
+        where: { code: source.code },
+        create: {
+          code: source.code,
+          name: source.name,
+          priceCoins: HUNDRED_DEVS_PRICE,
+          cardCount: 1,
+          theme: hundredDevs.theme,
+        },
+        update: { name: source.name, theme: hundredDevs.theme, active: true },
+        select: { id: true },
+      });
+
+      for (const sticker of source.stickers) {
+        // `code` is v1's file name, which is what a v1 collection was keyed by.
+        const art = {
+          imageKey: `${HUNDRED_DEVS_ROOT}/stickers/${sticker.code}`,
+          soundKey: sticker.sound
+            ? `${HUNDRED_DEVS_ROOT}/sounds/${sticker.sound}.ogg`
+            : null,
+        };
+
+        await prisma.sticker.upsert({
+          where: { code: sticker.code },
+          create: {
+            packId: themed.id,
+            code: sticker.code,
+            name: sticker.name,
+            rarity: "COMMON",
+            weight: 1,
+            ...art,
+          },
+          update: { name: sticker.name, active: true, ...art },
+        });
+        carriedOver += 1;
+      }
+    }
+
     // Phase 4 needs somewhere to talk; the policies for it already exist.
     await prisma.room.upsert({
       where: { slug: "commons" },
@@ -98,7 +158,7 @@ async function main(): Promise<void> {
     });
 
     process.stdout.write(
-      `Seeded pack "${PACK.code}" with ${STICKERS.length} stickers and one room.\n`
+      `Seeded pack "${PACK.code}" with ${STICKERS.length} stickers, ${hundredDevs.packs.length} 100Devs packs with ${carriedOver}, and one room.\n`
     );
   } finally {
     await prisma.$disconnect();

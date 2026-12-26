@@ -10,6 +10,7 @@ import {
   completeSession,
   startSession,
 } from "@/app/actions/economy";
+import { playSound } from "@/app/lib/sound";
 
 /**
  * The countdown is decoration.
@@ -48,7 +49,7 @@ interface Break {
 
 const SECOND = 1000;
 
-/** A plain sine tone, generated here. Original, and so needs nobody's licence. */
+/** A plain sine tone, generated here. What sounds when the theme has no alarm. */
 const TONE_HZ = 660;
 const TONE_SECONDS = 0.18;
 
@@ -86,12 +87,25 @@ function playTone(volume: number): void {
   }
 }
 
+/** The theme's alarm when it has one, the tone when it does not. */
+function sound(alarm: string | null, volume: number): void {
+  if (alarm) {
+    playSound(alarm, volume);
+    return;
+  }
+
+  playTone(volume);
+}
+
 export function FocusTimer({
   running,
   preferences,
   completedSessions,
   serverNow,
+  alarm = null,
 }: {
+  /** A sound file from the current theme, played when time is up. */
+  alarm?: string | null;
   running: RunningSession | null;
   preferences: Preferences;
   completedSessions: number;
@@ -143,9 +157,9 @@ export function FocusTimer({
 
     if (due && soundedFor.current !== running.id) {
       soundedFor.current = running.id;
-      playTone(preferences.volume);
+      sound(alarm, preferences.volume);
     }
-  }, [running, now, preferences.volume]);
+  }, [running, now, preferences.volume, alarm]);
 
   // Ends the break when its time is up, and sounds the same tone. In an effect
   // rather than during render, so the state change is not a side effect of
@@ -153,9 +167,9 @@ export function FocusTimer({
   useEffect(() => {
     if (rest && remainingSeconds(rest.endsAt, now) === 0) {
       setRest(null);
-      playTone(preferences.volume);
+      sound(alarm, preferences.volume);
     }
-  }, [rest, now, preferences.volume]);
+  }, [rest, now, preferences.volume, alarm]);
 
   const run = useCallback(
     (
@@ -201,7 +215,10 @@ export function FocusTimer({
     return (
       <div className="flex flex-col gap-4">
         <div className="flex items-baseline gap-3">
-          <p className="font-semibold text-5xl tabular-nums">
+          <p
+            className="font-semibold text-5xl tabular-nums"
+            data-timer={rest.kind === "long" ? "long-break" : "short-break"}
+          >
             {clockFace(left)}
           </p>
           <p className="text-muted-foreground text-sm">
@@ -286,7 +303,9 @@ export function FocusTimer({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-baseline gap-3">
-        <p className="font-semibold text-5xl tabular-nums">{clockFace(left)}</p>
+        <p className="font-semibold text-5xl tabular-nums" data-timer="work">
+          {clockFace(left)}
+        </p>
         <p className="text-muted-foreground text-sm">
           of {running.plannedMinutes} minutes
         </p>

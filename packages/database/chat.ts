@@ -155,7 +155,9 @@ export async function readRoom(
       // because user_select_own is own-rows-only and a room exists to show
       // other people's messages.
       authorName: true,
-      sticker: { select: { id: true, name: true, rarity: true } },
+      sticker: {
+        select: { id: true, imageKey: true, name: true, rarity: true },
+      },
     },
   });
 

@@ -40,6 +40,8 @@ const DENIED_OR_RLS_ERROR = /permission denied|row-level security/i;
 const ROLE_NOT_SELF_ASSIGNABLE_ERROR = /role is not self-assignable/i;
 const PERMISSION_DENIED_ERROR = /permission denied/i;
 const PREFERENCE_RANGE_ERROR = /user_timer_preferences_range/i;
+const CURRENT_PACK_FOREIGN_KEY_ERROR = /user_current_pack_id_fkey/i;
+const THEME_FORMAT_ERROR = /pack_theme_format/i;
 
 const USER_A = `user_a_${randomUUID()}`;
 const USER_B = `user_b_${randomUUID()}`;
@@ -584,6 +586,53 @@ describe("privilege cannot be self-granted", () => {
       [USER_A]
     );
     expect(inRange.rowCount).toBe(1);
+  });
+
+  it("lets a user wear a pack, and only on their own row", async () => {
+    // user.current_pack_id picks whose theme the app wears. The UPDATE grant on
+    // "user" is per column, so without its own GRANT this fails with
+    // "permission denied" — which is what this test is here to notice.
+    const packId = randomUUID();
+    await admin.query(
+      `INSERT INTO "pack" (id, code, name, price_coins, card_count, theme, updated_at)
+       VALUES ($1, $2, 'Themed', 40, 1, '100devs', now())`,
+      [packId, `themed_${packId.slice(0, 8)}`]
+    );
+
+    const mine = await asUser(
+      USER_A,
+      `UPDATE "user" SET current_pack_id = $2 WHERE id = $1`,
+      [USER_A, packId]
+    );
+    expect(mine.rowCount).toBe(1);
+
+    const theirs = await asUser(
+      USER_A,
+      `UPDATE "user" SET current_pack_id = $2 WHERE id = $1`,
+      [USER_B, packId]
+    );
+    expect(theirs.rowCount).toBe(0);
+
+    await expect(
+      asUser(USER_A, `UPDATE "user" SET current_pack_id = $2 WHERE id = $1`, [
+        USER_A,
+        randomUUID(),
+      ])
+    ).rejects.toThrow(CURRENT_PACK_FOREIGN_KEY_ERROR);
+
+    const cleared = await asUser(
+      USER_A,
+      `UPDATE "user" SET current_pack_id = NULL WHERE id = $1`,
+      [USER_A]
+    );
+    expect(cleared.rowCount).toBe(1);
+
+    // A theme key is a format, not a list: the app decides what it knows.
+    await expect(
+      admin.query(`UPDATE "pack" SET theme = 'Not A Key' WHERE id = $1`, [
+        packId,
+      ])
+    ).rejects.toThrow(THEME_FORMAT_ERROR);
   });
 
   it("refuses to be born an admin", async () => {

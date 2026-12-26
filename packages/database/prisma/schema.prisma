@@ -58,6 +58,14 @@ model User {
   /// 0 to 100. v1 stored this as a string of 0.0 to 1.0 in account prefs.
   volume Int @default(50)
 
+  /// The pack whose theme the app wears for this user: its look, its music,
+  /// its sounds and what the currency is called. Null is the plain theme.
+  /// Presentation only, like the columns above. It is set when a pack is
+  /// opened and can be changed in Settings; owning stickers does not depend
+  /// on it, and the collection shows every pack whatever this says.
+  currentPackId String? @map("current_pack_id")
+  currentPack   Pack?   @relation(fields: [currentPackId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -167,11 +175,18 @@ model Pack {
   cardCount  Int     @map("card_count")
   active     Boolean @default(true)
 
+  /// Which theme this pack belongs to. A theme is defined in the app's code
+  /// (colours, music, currency name), so this is a key into that list and not
+  /// a foreign key; a key the app does not know falls back to "plain". Several
+  /// packs can share one theme, as the two 100Devs packs do.
+  theme String @default("plain")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   stickers Sticker[]
   openings PackOpening[]
+  wearers  User[]
 
   @@map("pack")
 }
@@ -197,9 +212,14 @@ model Sticker {
   /// crypto.randomInt over the summed weights; the browser never rolls.
   weight Int @default(1)
 
-  /// Key of the image in object storage. Not a URL: where the bytes live is a
-  /// deployment detail, and v1's art is not licensed for v2.
+  /// Path of the image, relative to wherever images are served from. Not a
+  /// URL: where the bytes live is a deployment detail. Today that is the app's
+  /// own `public/` directory, and a key with no file there renders as its name.
   imageKey String  @map("image_key")
+
+  /// Path of a sound played when this sticker is drawn or clicked, relative to
+  /// the same root. Most stickers have none.
+  soundKey String? @map("sound_key")
   active   Boolean @default(true)
 
   createdAt DateTime @default(now()) @map("created_at")

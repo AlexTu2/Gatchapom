@@ -80,3 +80,61 @@ export async function savePreferences(input: Preferences): Promise<Result> {
   revalidatePath("/focus");
   return { ok: true };
 }
+
+/**
+ * Wear a pack's theme, or none.
+ *
+ * Presentation only. The pack id is the caller's, and that is fine: the worst
+ * a made-up one does is fail the foreign key, and a real one buys nothing —
+ * it changes colours and music, not a balance or a collection.
+ */
+export async function wearPack(packId: string | null): Promise<Result> {
+  const { userId } = await auth();
+
+  if (!userId) {
+    return { ok: false, code: "UNAUTHENTICATED", message: "Sign in first." };
+  }
+
+  if (packId !== null && (typeof packId !== "string" || packId.length > 64)) {
+    return { ok: false, code: "PACK_NOT_FOUND", message: "No such pack." };
+  }
+
+  try {
+    const found = await withUser(userId, async (tx) => {
+      if (packId !== null) {
+        const pack = await tx.pack.findFirst({
+          where: { id: packId, active: true },
+          select: { id: true },
+        });
+
+        if (!pack) {
+          return false;
+        }
+      }
+
+      await tx.user.update({
+        where: { id: userId },
+        data: { currentPackId: packId },
+        select: { id: true },
+      });
+      return true;
+    });
+
+    if (!found) {
+      return { ok: false, code: "PACK_NOT_FOUND", message: "No such pack." };
+    }
+  } catch (error) {
+    unstable_rethrow(error);
+    log.error("wearPack failed", { error, userId });
+
+    return {
+      ok: false,
+      code: "UNAVAILABLE",
+      message: "Something went wrong. Try again in a moment.",
+    };
+  }
+
+  // Every page sits inside the layout that wears the theme.
+  revalidatePath("/", "layout");
+  return { ok: true };
+}

@@ -298,10 +298,12 @@ interface Candidate {
 
 /** What an opening drew, in the order it drew it. */
 export interface DrawnCard {
+  imageKey: string;
   name: string;
   openingId: string;
   position: number;
   rarity: Rarity;
+  soundKey: string | null;
   stickerId: string;
 }
 
@@ -360,7 +362,14 @@ export async function openPacks(
       cardCount: true,
       stickers: {
         where: { active: true },
-        select: { id: true, weight: true, name: true, rarity: true },
+        select: {
+          id: true,
+          imageKey: true,
+          name: true,
+          rarity: true,
+          soundKey: true,
+          weight: true,
+        },
       },
     },
   });
@@ -438,10 +447,12 @@ export async function openPacks(
         userId,
       });
       drawn.push({
+        imageKey: card.imageKey,
         name: card.name,
         openingId: opening.id,
         position,
         rarity: card.rarity,
+        soundKey: card.soundKey,
         stickerId: card.id,
       });
       increments.set(card.id, (increments.get(card.id) ?? 0) + 1);

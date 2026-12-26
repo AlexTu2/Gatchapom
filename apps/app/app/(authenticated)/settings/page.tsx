@@ -1,8 +1,11 @@
 import { auth } from "@repo/auth/server";
 import { withUser } from "@repo/database/scoped";
 import type { Metadata } from "next";
+import { currentTheme } from "@/app/lib/current-theme";
 import { requireUser } from "@/app/lib/current-user";
+import { themeFor } from "@/app/lib/themes";
 import { Header } from "../components/header";
+import { WearPack } from "../components/wear-pack";
 import { PreferencesForm } from "./components/preferences-form";
 
 export const metadata: Metadata = {
@@ -18,8 +21,8 @@ const Settings = async () => {
     return redirectToSignIn();
   }
 
-  const preferences = await withUser(userId, (tx) =>
-    tx.user.findUniqueOrThrow({
+  const { preferences, packs } = await withUser(userId, async (tx) => ({
+    preferences: await tx.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         workMinutes: true,
@@ -27,8 +30,14 @@ const Settings = async () => {
         longBreakMinutes: true,
         volume: true,
       },
-    })
-  );
+    }),
+    packs: await tx.pack.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, theme: true },
+      where: { active: true },
+    }),
+  }));
+  const wearing = await currentTheme();
 
   return (
     <>
@@ -42,6 +51,47 @@ const Settings = async () => {
             balance is not stored anywhere.
           </p>
           <PreferencesForm initial={preferences} />
+        </div>
+
+        <div className="rounded-xl bg-muted/50 p-6">
+          <p className="mb-1 font-semibold text-lg">Theme</p>
+          <p className="mb-4 text-muted-foreground text-sm">
+            The theme follows a sticker pack: its colours, its music, its sounds
+            and what the currency is called. Opening a pack switches to its
+            theme; this is how to switch without opening one. Your collection
+            keeps every sticker whichever you choose.
+          </p>
+          <ul className="flex flex-col gap-2">
+            <li className="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <span className="text-sm">
+                No pack{" "}
+                <span className="text-muted-foreground">· Plain theme</span>
+              </span>
+              <WearPack
+                current={wearing.packId === null}
+                label="Use"
+                packId={null}
+              />
+            </li>
+            {packs.map((pack) => (
+              <li
+                className="flex items-center justify-between gap-4 rounded-lg border p-3"
+                key={pack.id}
+              >
+                <span className="text-sm">
+                  {pack.name}{" "}
+                  <span className="text-muted-foreground">
+                    · {themeFor(pack.theme).label} theme
+                  </span>
+                </span>
+                <WearPack
+                  current={wearing.packId === pack.id}
+                  label="Use"
+                  packId={pack.id}
+                />
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div className="rounded-xl bg-muted/50 p-6">
