@@ -330,7 +330,7 @@ no error.
 
 | | Project | URL |
 |---|---|---|
-| **v2, the app, live** | `gatchapom` | `https://gatchapom.com` |
+| **v2, the app, live** | `gatchapom` | `https://www.gatchapom.com` (the apex redirects to it) |
 | v2, the API | `gatchapom-api` | `https://gatchapom-api.vercel.app` |
 | v1, archived | `gatchapom-prod` | its `*.vercel.app` URLs only |
 
@@ -404,9 +404,12 @@ production ones, and neither holds any of it.
 
 ### Deployment protection
 
-Vercel Authentication is on for `gatchapom` on every URL except its custom
-domains: `gatchapom.com` is public, and `gatchapom.vercel.app` and every
-preview are behind the wall. During the beta it covered **every** URL. Before
+Vercel Authentication is on for `gatchapom` with "all except custom domains".
+Measured on 2026-12-25, that leaves `gatchapom.com`, `www.gatchapom.com` and
+the project's own `gatchapom.vercel.app` alias public, and walls every preview
+and every per-deployment URL. The alias serves the production build, whose
+Clerk keys only work on `gatchapom.com`, so nobody can sign in there.
+During the beta the wall covered **every** URL. Before
 that it was briefly scoped to "production deployment URLs and all previews",
 which sounds like the whole beta and is not: that setting leaves the project's
 own `gatchapom.vercel.app` alias open, so the beta was reachable by anyone.
