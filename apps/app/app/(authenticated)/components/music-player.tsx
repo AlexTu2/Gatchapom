@@ -114,6 +114,9 @@ export function MusicPlayer({
             allow="autoplay; encrypted-media"
             className="aspect-video w-full rounded-md"
             ref={frame}
+            // The page's own policy is `no-referrer`, and YouTube refuses to
+            // play an embed that does not say where it is embedded.
+            referrerPolicy="strict-origin-when-cross-origin"
             src={source.src}
             title={source.title}
           />

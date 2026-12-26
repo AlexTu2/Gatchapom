@@ -36,7 +36,9 @@ const Store = async () => {
   const { balance, packs } = await withUser(userId, async (tx) => ({
     balance: await balanceWithin(tx, userId),
     packs: await tx.pack.findMany({
-      orderBy: { priceCoins: "asc" },
+      // Name breaks the tie: three packs share a price, and without it the
+      // order they are listed in is whatever the database felt like.
+      orderBy: [{ priceCoins: "asc" }, { name: "asc" }],
       select: {
         cardCount: true,
         id: true,

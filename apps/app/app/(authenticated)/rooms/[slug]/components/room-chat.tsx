@@ -132,7 +132,7 @@ export function RoomChat({
                 size={72}
               />
             )}
-            {message.sticker && !assetUrl(message.sticker.imageKey) && (
+            {message.sticker && (
               <p className="font-medium text-sm">
                 sent{" "}
                 <span className="rounded bg-background px-2 py-1">

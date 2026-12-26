@@ -94,15 +94,14 @@ export function Composer({
               title={sticker.name}
               variant="outline"
             >
-              {assetUrl(sticker.imageKey) ? (
+              {assetUrl(sticker.imageKey) && (
                 <StickerArt
                   image={assetUrl(sticker.imageKey)}
                   name={sticker.name}
                   size={24}
                 />
-              ) : (
-                sticker.name
               )}
+              {sticker.name}
               {sticker.count > 1 && (
                 <span className="text-muted-foreground"> ×{sticker.count}</span>
               )}
